@@ -29,6 +29,11 @@ KOTLIN = os.path.join(ROOT, 'android', 'app', 'src', 'main', 'java', 'com', 'vid
 GRADLE = os.path.join(ROOT, 'android', 'app', 'build.gradle.kts')
 ENGINE = os.path.join(ROOT, 'pan', 'cmd', 'pan-engine', 'main.go')
 
+# target 仓库为独立 macOS 适配仓库（不含 Android 工程 / 发布说明），相关跨端测试在缺少对应源码时跳过并注明 target scope。
+_HAS_ANDROID = os.path.isdir(KOTLIN)
+_HAS_GRADLE = os.path.isfile(GRADLE)
+_HAS_NOTES = os.path.isdir(os.path.join(ROOT, '发布说明'))
+
 
 def read(*path):
     with open(os.path.join(*path), encoding='utf-8') as f:
@@ -193,6 +198,7 @@ def callback_problems(kotlin, bridges):
     return bad
 
 
+@unittest.skipUnless(_HAS_ANDROID, "SKIP (target scope): 仓库不含 Android 工程")
 class AndroidLayoutTest(unittest.TestCase):
     def test_screen_files(self):
         for file, name in (('Format', 'fmtSize'), ('EpisodeUi', 'EpisodeDialog'), ('HistoryUi', 'HistoryScreen'),
@@ -230,6 +236,7 @@ class AndroidLayoutTest(unittest.TestCase):
             self.assertTrue(getattr(b, entry).__module__.startswith('bridge_'), entry)
 
 
+@unittest.skipUnless(_HAS_ANDROID, "SKIP (target scope): 仓库不含 Android 工程")
 class BridgeTest(unittest.TestCase):
     """手机版 Kotlin 和 Python 之间互相叫的名字"""
 
@@ -417,6 +424,7 @@ class EngineTest(unittest.TestCase):
         report(self, bad)
         self.assertGreater(len(requests), least, '只找到这么几处：发请求的写法变了，上面的查法要跟着改')
 
+    @unittest.skipUnless(_HAS_ANDROID, 'SKIP (target scope): 仓库不含 Android 工程')
     def test_kotlin_status_and_error_codes(self):
         files = sources(KOTLIN, '.kt')
         for path, src in files.items():
@@ -450,14 +458,19 @@ class EngineTest(unittest.TestCase):
             engine_side(read(ENGINE).replace('event{Event: "captcha"}', 'event{Event: name}'))
 
     def test_catches_wrong_params(self):
-        """真的查得出来：别的请求有、这个请求没有的参数，少给的，先存进变量再发的写错了字"""
-        app, phone = sources(APP, '.py'), sources(KOTLIN, '.kt')
-        for find, files, name, a, b, say in (
-                (python_requests, app, 'pan_ui.py', "win.pan.call('resume', {'id': t['id']})", "win.pan.call('resume', {'ids': t['id']})", 'resume 的参数 ids 引擎不认'),
-                (python_requests, app, 'pan_ui.py', "win.pan.call('resume', {'id': t['id']})", "win.pan.call('resume')", 'resume 少给了 id'),
-                (python_requests, app, 'tg_ui.py', "'apiHash'", "'apiHashh'", 'tgSetApi 的参数 apiHashh 引擎不认'),
+        """真的查得出来：别的请求有、这个请求没有的参数，少给的，先存进变量再发的写错了字（target scope 无 Android 时仅核对桌面端）"""
+        app, phone = sources(APP, '.py'), sources(KOTLIN, '.kt') if _HAS_ANDROID else {}
+        cases = [
+            (python_requests, app, 'pan_ui.py', "win.pan.call('resume', {'id': t['id']})", "win.pan.call('resume', {'ids': t['id']})", 'resume 的参数 ids 引擎不认'),
+            (python_requests, app, 'pan_ui.py', "win.pan.call('resume', {'id': t['id']})", "win.pan.call('resume')", 'resume 少给了 id'),
+            (python_requests, app, 'tg_ui.py', "'apiHash'", "'apiHashh'", 'tgSetApi 的参数 apiHashh 引擎不认'),
+        ]
+        if _HAS_ANDROID:
+            cases += [
                 (kotlin_requests, phone, 'PanModel.kt', '"pauseMany", JSONObject().put("ids"', '"pauseMany", JSONObject().put("id"', 'pauseMany 的参数 id 引擎不认'),
-                (kotlin_requests, phone, 'TgModel.kt', '.put("apiHash"', '.put("hash"', 'tgSetApi 的参数 hash 引擎不认')):
+                (kotlin_requests, phone, 'TgModel.kt', '.put("apiHash"', '.put("hash"', 'tgSetApi 的参数 hash 引擎不认'),
+            ]
+        for find, files, name, a, b, say in cases:
             with self.subTest(say):
                 self.assertIn(a, files[name])
                 with self.assertRaisesRegex(AssertionError, say):
@@ -471,9 +484,11 @@ class EngineTest(unittest.TestCase):
         names = ast.literal_eval(one(r'^_NET_METHODS = (\{.+\})', read(APP, 'pan.py'), '_NET_METHODS'))
         self.assertEqual(set(), names - set(self.methods))
 
+    @unittest.skipUnless(_HAS_ANDROID, 'SKIP (target scope): 仓库不含 Android 工程')
     def test_phone_requests(self):
         self.check(kotlin_requests(sources(KOTLIN, '.kt')), 45)
 
+    @unittest.skipUnless(_HAS_ANDROID, 'SKIP (target scope): 仓库不含 Android 工程')
     def test_both_sides_know_every_event(self):
         self.assertIn('tasks', self.events)
         pan = read(APP, 'pan.py')
@@ -613,6 +628,7 @@ class CoreLayoutTest(unittest.TestCase):
             self.assertIsNot(getattr(a, name), getattr(b, name), name)
 
 
+@unittest.skipUnless(_HAS_ANDROID and _HAS_GRADLE, "SKIP (target scope): 仓库不含 Android 工程 / Gradle")
 class AndroidSyncListTest(unittest.TestCase):
     """手机版只带上 build.gradle.kts 的 syncPythonCore 里列出的 app/*.py：用到的同目录模块都要在里面。
     开头的 import 漏了，手机版一启动就 ImportError；函数里的漏了，用到那个功能才出错"""
@@ -699,11 +715,13 @@ class LinkRuleTest(unittest.TestCase):
              ('comments.py', '_BILI', 'CommentUi.kt', 'BILI_RE'), ('comments.py', '_YT_ID', 'CommentUi.kt', 'YT_RE'),
              ('comments.py', '_DY', 'CommentUi.kt', 'DY_RE')]
 
+    @unittest.skipUnless(_HAS_ANDROID, 'SKIP (target scope): 仓库不含 Android 工程')
     def test_same_on_both_sides(self):
         for py, a, kt, b in self.RULES:
             with self.subTest(a):
                 self.assertEqual(python_rule(read(APP, py), a), kotlin_rule(read(KOTLIN, kt), b), f'app/{py} 的 {a} 和 {kt} 的 {b} 不一样')
 
+    @unittest.skipUnless(_HAS_ANDROID, 'SKIP (target scope): 仓库不含 Android 工程')
     def test_reads_the_real_rules(self):
         """读出来的真的是那条规则（不是空的、常量代进去了），少一个域名看得出来"""
         rule = python_rule(read(APP, 'tg.py'), '_TG_URL_RE')
@@ -753,6 +771,7 @@ class EncodingTest(unittest.TestCase):
 class SharedRulesTest(unittest.TestCase):
     """代码地图第六节，保留两端原来的页面、用语和配色差异。"""
 
+    @unittest.skipUnless(_HAS_ANDROID, 'SKIP (target scope): 仓库不含 Android 工程')
     def test_site_keys(self):
         from app import login_check as lc
         src = read(KOTLIN, 'SiteLoginActivity.kt')
@@ -763,6 +782,7 @@ class SharedRulesTest(unittest.TestCase):
         self.assertIn('val key = siteKey(host)', src)
         self.assertIn('return _sites.host_key(domain)', read(BRIDGE, 'bridge_login.py'))
 
+    @unittest.skipUnless(_HAS_ANDROID, 'SKIP (target scope): 仓库不含 Android 工程')
     def test_gif(self):
         from app import gif
         src = read(KOTLIN, 'GifMaker.kt')
@@ -774,6 +794,7 @@ class SharedRulesTest(unittest.TestCase):
             for code in (src, py):
                 self.assertRegex(code, r'(?<![\d.])' + re.escape(val) + r'(?![\d.])')
 
+    @unittest.skipUnless(_HAS_ANDROID, 'SKIP (target scope): 仓库不含 Android 工程')
     def test_greetings(self):
         from app import greetings as g
         src = read(KOTLIN, 'Greetings.kt')
@@ -789,6 +810,7 @@ class SharedRulesTest(unittest.TestCase):
         general = strings(src.split('val general = listOf(', 1)[1].split(')')[0])
         self.assertEqual(general + ['网盘里有什么要搬下来的？'], g.GENERAL)
 
+    @unittest.skipUnless(_HAS_ANDROID, 'SKIP (target scope): 仓库不含 Android 工程')
     def test_colors(self):
         # 不导入 Qt，少装依赖的 Linux 检查也能跑。
         desktop = {n.targets[0].id: n.value for n in ast.parse(read(APP, 'theme.py')).body
@@ -821,6 +843,7 @@ class SharedRulesTest(unittest.TestCase):
                 else:
                     self.assertEqual((value or 'ffffffff').lower(), expected.lower(), (name, key))
 
+    @unittest.skipUnless(_HAS_ANDROID, 'SKIP (target scope): 仓库不含 Android 工程')
     def test_danmaku_areas(self):
         from app.config import DANMAKU_AREAS, Settings
         src = read(KOTLIN, 'MainViewModel.kt')
@@ -856,11 +879,14 @@ class VersionTest(unittest.TestCase):
     def setUpClass(cls):
         cls.pattern = r'\d+(?:\.\d+)+(?:-preview\.[1-9]\d*)?'
         cls.version = one(rf"^APP_VERSION = '({cls.pattern})'", read(APP, '__init__.py'), 'APP_VERSION')
-        cls.gradle, cls.needs = read(GRADLE), read(ROOT, 'requirements.txt')
+        cls.gradle = read(GRADLE) if os.path.isfile(GRADLE) else ''
+        cls.needs = read(ROOT, 'requirements.txt')
 
+    @unittest.skipUnless(_HAS_ANDROID and _HAS_GRADLE and _HAS_NOTES, 'SKIP (target scope): 仓库无 Android 工程 / 发布说明')
     def test_both_apps(self):
         self.assertEqual(self.version, one(rf'^\s*versionName = "({self.pattern})"', self.gradle, 'versionName'), '电脑版和手机版的版本号不一样')
 
+    @unittest.skipUnless(_HAS_ANDROID and _HAS_GRADLE and _HAS_NOTES, 'SKIP (target scope): 仓库无 Android 工程 / 发布说明')
     def test_version_code_grows(self):
         """上一正式版来自已核对的记录。即使只有当前提交，也必须比较。"""
         base = json.loads(read(ROOT, 'tools', 'android_baseline.json'))
@@ -902,6 +928,7 @@ class VersionTest(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check_growth('2.9.0', 22, base, ['2.8.2'])
 
+    @unittest.skipUnless(_HAS_ANDROID and _HAS_GRADLE and _HAS_NOTES, 'SKIP (target scope): 仓库无 Android 工程 / 发布说明')
     def test_required_cases(self):
         import release_check as checks
         for group, case in [('core_offline', 'SameNameTest.test_sequential'),
@@ -920,6 +947,7 @@ class VersionTest(unittest.TestCase):
         for group in ('两端一致性', '核心离线测试'):
             self.assertIn(group, windows)
 
+    @unittest.skipUnless(_HAS_GRADLE, 'SKIP (target scope): 仓库无 Android Gradle')
     def test_parser_core(self):
         """解析内核（yt-dlp 和配套的 yt-dlp-ejs）：两端锁的是同一个版本，装着的也是它"""
         for pip, kotlin in (('yt-dlp', 'ytDlpVersion'), ('yt-dlp-ejs', 'ytDlpEjsVersion')):
@@ -927,6 +955,7 @@ class VersionTest(unittest.TestCase):
             self.assertEqual(want, one(rf'^val {kotlin} = "([\d.]+)"', self.gradle, kotlin), f'{pip}：requirements.txt 和 build.gradle.kts 不一样')
             self.assertEqual(numbers(want), numbers(importlib.metadata.version(pip)), f'{pip}：装着的不是 requirements.txt 里锁的版本')
 
+    @unittest.skipUnless(_HAS_ANDROID and _HAS_GRADLE and _HAS_NOTES, 'SKIP (target scope): 仓库无 Android 工程 / 发布说明')
     def test_locked_packages(self):
         for package in ('requests', 'segno'):
             with self.subTest(package=package):
@@ -935,6 +964,7 @@ class VersionTest(unittest.TestCase):
         self.assertIn('ndkVersion = ', self.gradle)
         self.assertIn('ndk/$ndkVersion', self.gradle)
 
+    @unittest.skipUnless(_HAS_ANDROID and _HAS_GRADLE and _HAS_NOTES, 'SKIP (target scope): 仓库无 Android 工程 / 发布说明')
     def test_android_engine_storage(self):
         """保留安卓 DNS 所需的 cgo，同时排除未确认许可的旧 SQLite 适配层。"""
         import release_check
@@ -957,18 +987,25 @@ class VersionTest(unittest.TestCase):
             self.assertTrue(any(name.startswith('go.etcd.io/bbolt@') for name in modules), platform)
 
     def test_constraints(self):
-        def pins(lines):
+        def pins(lines, include_darwin=True):
             data = {}
             for line in lines.splitlines():
                 if not line or line.startswith('#'):
                     continue
-                name, version = re.fullmatch(r'([\w.-]+)(?:\[[^]]+\])?==(\S+)\s*(?:#.*)?', line).groups()
-                data[re.sub('[-_.]+', '-', name.lower())] = version
+                marker = ''
+                if ';' in line:
+                    line, marker = (p.strip() for p in line.split(';', 1))
+                if not include_darwin and 'darwin' in marker:
+                    continue
+                m = re.fullmatch(r'([\w.-]+)(?:\[[^]]+\])?==(\S+)\s*(?:#.*)?', line)
+                if m:
+                    data[re.sub('[-_.]+', '-', m[1].lower())] = m[2]
             return data
         locked = pins(read(ROOT, 'constraints.txt'))
-        for name, version in pins(self.needs).items():
+        for name, version in pins(self.needs, include_darwin=False).items():
             self.assertEqual(locked.get(name), version, name)
 
+    @unittest.skipUnless(_HAS_GRADLE, 'SKIP (target scope): 仓库无 Android Gradle')
     def test_notice_texts_and_inventory(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -1014,6 +1051,7 @@ class VersionTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         notices.check_native(archive, 'windows', lock)
 
+    @unittest.skipUnless(_HAS_ANDROID and _HAS_GRADLE and _HAS_NOTES, 'SKIP (target scope): 仓库无 Android 工程 / 发布说明')
     def test_android_runtime_contents(self):
         import io
         from pathlib import Path
@@ -1070,6 +1108,7 @@ class VersionTest(unittest.TestCase):
         for name in ('ffmpeg.exe', 'ffprobe.exe'):
             self.assertRegex(data['sha256'][name], '^[a-f0-9]{64}$')
 
+    @unittest.skipUnless(_HAS_ANDROID and _HAS_GRADLE and _HAS_NOTES, 'SKIP (target scope): 仓库无 Android 工程 / 发布说明')
     def test_release_notes(self):
         """署名后写正式版镜像地址，预览版只从 GitHub 手动下载。"""
         from app import app_update

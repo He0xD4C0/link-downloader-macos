@@ -78,8 +78,8 @@ class SysplatTests(unittest.TestCase):
             self.assertTrue(sysplat.open_path('/tmp/a b.txt'))
             with tempfile.NamedTemporaryFile() as f:
                 self.assertTrue(sysplat.reveal_path(f.name))
-        self.assertEqual(calls[0], ['open', '/tmp/a b.txt'])
-        self.assertEqual(calls[1][:2], ['open', '-R'])
+        self.assertEqual(calls[0], ['/usr/bin/open', '/tmp/a b.txt'])
+        self.assertEqual(calls[1][:2], ['/usr/bin/open', '-R'])
 
 
 class PlatformModuleTests(unittest.TestCase):
@@ -322,8 +322,6 @@ class RequirementsAndGuiTests(unittest.TestCase):
                     out[m.group(1)] = m.group(2)
                     if 'darwin' in marker:
                         darwin[m.group(1)] = m.group(2)
-                elif m is None:
-                    m2 = re.match(r'^([A-Za-z0-9_.\-]+(?:\[[^\]]+\])?)==([^\s]+)$', marker) if False else None
             return out, darwin
         up, up_darwin = parse('requirements.txt')
         mac, _ = parse('requirements-macos.txt')

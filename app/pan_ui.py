@@ -8,7 +8,6 @@ import base64
 import logging
 import os
 import re
-import sys
 from types import SimpleNamespace
 
 import shiboken6
@@ -1936,13 +1935,8 @@ class QRLoginDialog(ui.Modal):
         self.status.setText(message or (self.WEB_STATES if self.web else self.STATES).get(state, state))
 
     def _open(self):
-        if self.link and sys.platform == 'darwin' and os.path.isdir('/Applications/Google Chrome.app'):
-            import subprocess
-            try:
-                subprocess.Popen(['/usr/bin/open', '-a', 'Google Chrome', self.link])
-                return
-            except OSError:
-                pass
+        if self.link and open_path(self.link):
+            return
         if self.link and not QDesktopServices.openUrl(QUrl(self.link)):
             self._copy()
             self.status.setText('打不开默认浏览器。网址已经复制，请粘贴到浏览器里打开')

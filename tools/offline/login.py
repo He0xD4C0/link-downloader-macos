@@ -802,6 +802,8 @@ class LoginCheckTest(unittest.TestCase):
             self.assertEqual({p: p.read_bytes() for p in others}, others)
             self.assertEqual((folder / 'a.co.uk.bin').read_bytes(), b'new')
 
+    @unittest.skipUnless(os.path.isfile(os.path.join(ROOT, 'android', 'app', 'src', 'main', 'java', 'com', 'videodl', 'app', 'SiteLoginActivity.kt')),
+                         'SKIP (target scope): 仓库不含 Android Kotlin')
     def test_same_table_everywhere(self):
         """电脑版的登录页、手机版 Kotlin 里的网站，认「已登录」用的 Cookie 要和 login_check.SITES 一致"""
         from app import site_login

@@ -1,6 +1,6 @@
-# 自动检查：每次推送到 main、每个 Pull Request 都跑一遍（不联网解析真实网站）。
-# 每一项具体跑什么写在 tools/release_check.py 的 checks() 里，和发布前在自己电脑上跑的是同一份；
-# 那里加了新的检查，这里也要写上。跑了几个测试、跳过几个，看每次运行首页最下面的表
+# 自动检查：推送到分支和 Pull Request 时运行（不联网解析真实网站）。
+# target 仓库为独立 macOS 适配仓库：保留 macOS / Linux 解析核心 / Go 引擎 / Windows 电脑版检查；
+# 完整 Android 工程不在本分支范围内，因此不再包含 Android 构建任务。
 name: 检查
 
 on:
@@ -44,8 +44,8 @@ jobs:
       # 只装解析用的（requirements.txt 里锁的版本）；PySide6 这些没装，用到它们的测试会跳过
       - name: 安装依赖
         run: python -m pip install $(tr -d '\r' < requirements.txt | grep -oE '^(yt-dlp|curl_cffi|requests)[^ ]+')
-      - name: 语法检查（电脑版和手机版的 Python 代码）
-        run: python -m compileall -q app android/app/src/main/python tools
+      - name: 语法检查
+        run: python -m compileall -q app tools main.py agent_main.py
       - name: 检查
         run: python -X utf8 tools/release_check.py --bare 两端一致性 核心离线测试 软件更新测试 审计用例 内核接口
 
@@ -59,7 +59,7 @@ jobs:
         include:
           - os: windows-latest
             what: '"Go vet" "Go 测试"'
-          # 全部，测试加上竞争检查（几个线程抢着改同一份数据）。格式、安卓的 vet 在哪边跑都一样，只在这边跑
+          # 全部，测试加上竞争检查（几个线程抢着改同一份数据）。格式在哪边跑都一样，只在这边跑
           - os: ubuntu-latest
             what: go --race
     steps:
@@ -73,32 +73,6 @@ jobs:
           cache-dependency-path: pan/go.sum
       - name: 检查
         run: python -X utf8 tools/release_check.py ${{ matrix.what }}
-
-  android:
-    name: 手机版（编译、代码检查、单元测试）
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'    # Chaquopy 装手机里的 Python 依赖要用同一个版本
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: pan/go.mod
-          cache-dependency-path: pan/go.sum
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '25'        # 和打包用的（Android Studio 自带的）一样
-          cache: gradle
-      - name: 安装编译引擎指定的 NDK
-        run: |
-          ndk=$(awk -F'"' '/^    ndkVersion = "/ { print $2 }' android/app/build.gradle.kts)
-          test -n "$ndk"
-          test -d "$ANDROID_HOME/ndk/$ndk" || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk"
-      - name: 检查
-        run: python -X utf8 tools/release_check.py 安卓编译
 
   kernel:
     name: 每周内核检查（${{ matrix.channel }}）
@@ -127,40 +101,56 @@ jobs:
         run: python -X utf8 tools/release_check.py --bare 内核接口 核心离线测试
 
   macos:
-    name: macOS 预览版（Apple Silicon）
+    name: macOS（Apple Silicon）
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: requirements-macos.txt
+          cache-dependency-path: requirements.txt
       - uses: actions/setup-go@v7
         with:
           go-version-file: pan/go.mod
           cache-dependency-path: pan/go.sum
       - name: 安装依赖
-        run: python -X utf8 -m pip install -r requirements-macos.txt pyflakes==4.1.0
+        run: python -X utf8 -m pip install -r requirements.txt pyflakes==4.1.0
       - name: 检查脚本语法与 Python 编译
         run: |
-          bash -n "打包-mac.sh"
-          python -X utf8 -m compileall -q app tests tools main.py
-          python -X utf8 -m pyflakes app tests tools main.py
-      - name: 检查 macOS 适配与完整 GUI 离线测试
+          bash -n tools/build_macos.sh
+          python -X utf8 -m compileall -q app tools tests main.py agent_main.py
+          python -X utf8 -m pyflakes app link_agent tools main.py agent_main.py
+      - name: 检查 macOS 适配与平台回归测试
         env:
           QT_QPA_PLATFORM: offscreen
+          VD_TEST_SANDBOX: '1'
         run: |
-          python -X utf8 -m unittest discover -s tests -p test_macos.py -v
-      - name: 编译网盘引擎并打包 LinkDownloader.app
+          python -X utf8 -m unittest discover -s tests -p 'test_macos.py' -v
+          python -X utf8 -m unittest discover -s tests -p 'test_platform_align.py' -v
+      - name: 编译网盘引擎并打包 macOS 应用
         run: |
-          python -X utf8 -m pip install pyinstaller==6.22.3
-          (cd pan && GOARCH=arm64 GOOS=darwin go build -tags nowebtorrent,purego_utp,nosqlite -trimpath -ldflags "-s -w" -o bin/pan-engine ./cmd/pan-engine)
-          python -X utf8 -m PyInstaller build_macos.spec --noconfirm --clean
-          test -x dist/LinkDownloader.app/Contents/MacOS/LinkDownloader
-          plutil -lint dist/LinkDownloader.app/Contents/Info.plist
-          codesign --force --deep --sign - dist/LinkDownloader.app
-          open -Ra "dist/LinkDownloader.app" 2>/dev/null || true
+          python -X utf8 -m pip install -r requirements.txt
+          bash tools/build_macos.sh --noconfirm --clean
+          APP="dist/链接解析下载器.app"
+          test -x "$APP/Contents/MacOS/LinkDownloader"
+          test -x "$APP/Contents/MacOS/LinkDownloaderMCP"
+          plutil -lint "$APP/Contents/Info.plist"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          python -X utf8 tools/install_macos.py --verify-only "$APP"
+      - name: 生成可下载的 macOS 构建产物
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "dist/链接解析下载器.app" "dist/LinkDownloader-macOS-arm64.zip"
+          ls -lh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LinkDownloader-macOS-arm64
+          path: dist/LinkDownloader-macOS-arm64.zip
+          if-no-files-found: error
       - name: 检查共用核心与审计用例
-        run: python -X utf8 tools/release_check.py --no-ffmpeg 两端一致性 没用到的变量和拼错的名字 按钮名 核心离线测试 软件更新测试 审计用例 内核接口
+        env:
+          QT_QPA_PLATFORM: offscreen
+          VD_TEST_SANDBOX: '1'
+        run: python -X utf8 tools/release_check.py --no-ffmpeg 两端一致性 没用到的变量和拼错的名字 按钮名 核心离线测试 软件更新测试 审计用例 内核接口 "AI 助手测试"

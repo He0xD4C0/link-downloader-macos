@@ -83,12 +83,27 @@ def missing(text, *sides):
 
 def main():
     seen = {}                                               # 对不上的 → 在哪
+    has_phone = os.path.isdir(os.path.join(ROOT, 'android', 'app', 'src', 'main', 'java'))
     for e in ENTRIES:
-        for key, sides in (('both', (PC, PHONE)), ('pc', (PC,)), ('phone', (PHONE,))):
+        if has_phone:
+            cases = (('both', (PC, PHONE)), ('pc', (PC,)), ('phone', (PHONE,)))
+        else:
+            # target scope 无 Android 工程：仅核对电脑端文案（PC），手机端条目不在本仓库范围。
+            cases = (('both', (PC,)), ('pc', (PC,)))
+        for key, sides in cases:
             for part in missing(e.get(key) or '', *sides):
                 seen.setdefault(part, set()).add(f'帮助「{e["t"]}」' + {'both': '', 'pc': '（电脑）', 'phone': '（手机）'}[key])
-    notes = max(glob.glob(os.path.join(ROOT, '发布说明', '*.md')), key=lambda p: [int(x) for x in re.findall(r'\d+', os.path.basename(p))])
-    for f in (os.path.join(ROOT, 'README.md'), os.path.join(ROOT, '使用文档', '功能说明.md'), notes):
+    note_files = glob.glob(os.path.join(ROOT, '发布说明', '*.md'))
+    notes = max(note_files, key=lambda p: [int(x) for x in re.findall(r'\d+', os.path.basename(p))]) if note_files else ''
+    docs = [os.path.join(ROOT, 'README.md')]
+    for extra in ('使用文档/功能说明.md',):
+        if os.path.isfile(os.path.join(ROOT, extra)):
+            docs.append(os.path.join(ROOT, extra))
+    if notes:
+        docs.append(notes)
+    if os.path.isfile(os.path.join(ROOT, '使用说明-macOS.md')):
+        docs.append(os.path.join(ROOT, '使用说明-macOS.md'))
+    for f in docs:
         for part in missing(read(f), PC, PHONE):
             seen.setdefault(part, set()).add(os.path.basename(f))
     known = {line.split(' = ')[0] for line in read(KNOWN).splitlines() if line.strip() and not line.startswith('#')}
