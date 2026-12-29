@@ -31,6 +31,7 @@ def sandbox():
         _box = tempfile.mkdtemp(prefix='vd-test-')
         atexit.register(shutil.rmtree, _box, True)
         os.environ['APPDATA'] = _box
+        os.environ['VD_TEST_SANDBOX'] = '1'
         if ROOT not in sys.path:
             sys.path.insert(0, ROOT)
         # 项目文件夹里可能有旧版留下的数据。数据文件夹是空的，config.py 就会去那里搬；B站 登录的旧文件搬完还会删掉。
