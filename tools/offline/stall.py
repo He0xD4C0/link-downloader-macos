@@ -45,12 +45,12 @@ class StallTest(unittest.TestCase):
         self.pace, self.asked, self.told = fastdl.Pace(), [], []
         self.pace.add(1024 * KB, 1, 4)              # 平常一秒 1 MB
 
-    def reader(self, old, other=None, stopped=None):
-        """other(从第几个字节)：另开的那条连接。9 秒还没读完的就算没过"""
+    def reader(self, old, other=None, stopped=None, timeout=60):
+        """other(从第几个字节)：另开的那条连接。timeout 秒还没读完的就算没过（只防卡死；慢机器上留足余量）"""
         def again(at):
             self.asked.append(at)
             return other(at), 0
-        end = time.monotonic() + 9
+        end = time.monotonic() + timeout
         self.addCleanup(old.close)
         return fastdl.InterruptibleResponse(old, stopped or (lambda: time.monotonic() > end), other and again, self.pace, len(old.data),
                                             lambda: self.told.append(1))
@@ -77,14 +77,31 @@ class StallTest(unittest.TestCase):
         self.assertEqual((len(self.asked), self.told), (1, [1]))            # 界面上说一声正在重新连接，只说一次
 
     def test_slow_network_is_left_alone(self):
-        """网络本来就这么慢：另开一条也不会快，只会更挤"""
+        """网络本来就这么慢：另开一条也不会快，只会更挤。按确定的 50 KB/s 节奏走完整篇，一次也不该另开"""
         self.pace.add(50 * KB, 1, 16)
-        old, sizes = _Body(self.DATA, slow=100 * KB), []
+        self.assertEqual(self.pace.usual(), 50 * KB)
+        # 头一块只要 1 KB：头一块就要 16 KB 的话，一秒几 KB 的网几秒都收不齐，会当成没有动静
+        sizes, old = [], _Body(self.DATA, hang=KB)
         read = old.read
         old.read = lambda size: sizes.append(size) or read(size)
-        self.assertEqual(self.read(old, lambda at: _Body(self.DATA, at)), self.DATA)
+        with self.reader(old, lambda at: _Body(self.DATA, at)) as reader:
+            first = reader.read(4096 * KB)
+        self.assertEqual(first, self.DATA[:KB])
+        self.assertEqual(sizes[0], KB)
+
+        # 不依赖真实线程调度：按虚拟时间轴每 0.02 秒到 1 KB（50 KB/s）走完整篇，
+        # 每一次速度判断都不该另开连接（机器忙时线程晚醒几毫秒也不能误判成慢得离谱）
+        old = _Body(self.DATA)              # 只借个响应对象占位，数据由时间轴直接喂
+        with self.reader(old, lambda at: _Body(self.DATA, at)) as reader:
+            now, got = reader._born, 0
+            while got < len(self.DATA):
+                now += 0.02
+                reader._take(self.DATA[got:got + KB], now)
+                got += KB
+                reader._relieve(now)
+                self.assertIsNone(reader._spare, f'到第 {got} 字节时另开了连接')
+            self.assertEqual(reader._opened, 0)
         self.assertEqual(self.asked, [])
-        self.assertEqual(sizes[0], KB)          # 头一块就要 16 KB 的话，一秒几 KB 的网几秒都收不齐，会当成没有动静
 
     def test_new_connection_is_no_better(self):
         """新开的也一样慢、也不给数据、连不上：照旧用旧的下完，内容不能乱"""
