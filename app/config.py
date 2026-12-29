@@ -91,8 +91,11 @@ def app_root():
 
 
 def data_root():
-    """用户数据目录 %APPDATA%\\VideoDownloader：设置、下载历史、未完成的任务、网站登录信息、头像、日志、内核更新。
-    装在 Program Files 里也能写；卸载 / 升级软件不会丢。B站登录和网盘账号本来就在这里。"""
+    """用户数据目录：默认 %APPDATA%\\VideoDownloader；macOS 为 ~/Library/Application Support/VideoDownloader。
+    VD_DATA_DIR 可整体覆盖（测试、便携使用）；显式设置 APPDATA 时优先使用它。"""
+    override = (os.environ.get('VD_DATA_DIR') or '').strip()
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
     user_root = os.path.expanduser('~')
     if sys.platform == 'darwin':
         user_root = os.path.join(user_root, 'Library', 'Application Support')
@@ -241,7 +244,7 @@ class Settings:
     download_dir: str = DEFAULT_DOWNLOAD_DIR
     max_concurrent: int = 3
     fragment_threads: int = 8
-    connections: int = 16          # 直链格式每个文件同时用几条连接（多连接下载，1 = 不用）
+    connections: int = 8          # 直链格式每个文件同时用几条连接（多连接下载，1 = 不用）
     filename_template: str = 'title_quality'
     codec_preference: str = 'compat'
     pikpak_auto: bool = False

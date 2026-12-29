@@ -31,10 +31,12 @@ def reveal_in_explorer(path, inside=False):
 
 
 def app_icon_path():
+    names = ('icon.icns', 'icon.ico', 'icon.png') if sys.platform == 'darwin' else ('icon.ico', 'icon.icns', 'icon.png')
     for base in (ROOT, getattr(sys, '_MEIPASS', ROOT)):
-        p = os.path.join(base, 'app', 'icon.ico')
-        if os.path.isfile(p):
-            return p
+        for name in names:
+            p = os.path.join(base, 'app', name)
+            if os.path.isfile(p):
+                return p
     return ''
 
 

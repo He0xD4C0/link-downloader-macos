@@ -306,7 +306,7 @@ def install():
     from yt_dlp.downloader.http import HttpFD
     sig = inspect.signature(orig)
 
-    call_ffmpeg = FFmpegFD._call_downloader
+    call_ffmpeg = FFmpegFD.__dict__.get('_call_downloader') if '_call_downloader' in vars(FFmpegFD) else None
 
     def call_ffmpeg_with_backups(self, tmpfilename, info_dict):
         route = _ffmpeg_route(self, info_dict)
@@ -368,6 +368,7 @@ def install():
         return fd
 
     # yt-dlp 用类身份判断能否下载片段，因此保留 FFmpegFD，只扩展它发起 FFmpeg 子进程的这一层。
-    FFmpegFD._call_downloader = call_ffmpeg_with_backups
+    if call_ffmpeg is not None:
+        FFmpegFD._call_downloader = call_ffmpeg_with_backups
     get_suitable_downloader._vd_patched = True
     mod.get_suitable_downloader = get_suitable_downloader

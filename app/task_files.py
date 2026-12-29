@@ -77,7 +77,7 @@ def batch_paths(tasks):
             rel = f.get('relative', '')
             path = os.path.join(base, rel) if rel else base
             if rel and (os.path.splitdrive(rel)[0] or os.path.isabs(rel) or '..' in rel.replace('\\', '/').split('/')
-                        or _real(path) != os.path.join(os.path.realpath(base), rel)):
+                        or os.path.realpath(path) != os.path.join(os.path.realpath(base), rel)):
                 continue
             stamp = signature(path)
             if not stamp:
@@ -134,7 +134,7 @@ class TaskFiles:
 
     def _inside(self, path):
         try:        # 网络盘最上面那一层（\\nas\共享名）末尾没有反斜杠，D:\ 这样的有：都加上再比。commonpath 碰到前一种会报错
-            root, real = (os.path.normcase(p).rstrip(os.sep) + os.sep for p in (self.root, _real(path)))
+            root, real = (os.path.normcase(p).rstrip(os.sep) + os.sep for p in (_real(self.root), _real(path)))
         except (ValueError, OSError):
             return False
         return real.startswith(root)
