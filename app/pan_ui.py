@@ -8,7 +8,6 @@ import base64
 import logging
 import os
 import re
-import sys
 from types import SimpleNamespace
 
 import shiboken6
