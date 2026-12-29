@@ -18,7 +18,22 @@ if os.environ.get('VD_BARE'):
     sys.modules.update(dict.fromkeys(('PySide6', 'shiboken6', 'zxingcpp', 'segno', 'PyInstaller', 'fontTools')))
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROGRAMS = {'ffmpeg': os.path.join(ROOT, 'ffmpeg', 'ffmpeg.exe') if os.name == 'nt' else shutil.which('ffmpeg') or 'ffmpeg', 'node': shutil.which('node') or r'D:\AI\nodejs\node.exe'}
+EXE = '.exe' if os.name == 'nt' else ''      # 和 app/config.py 的 exe_name 一样（这里还不能导入 app）
+
+
+def _program(name):
+    """测试用的外部程序：优先项目里自带的 ffmpeg 文件夹，其次系统 PATH。"""
+    bundled = os.path.join(ROOT, 'ffmpeg', name + EXE)
+    if os.path.isfile(bundled):
+        return bundled
+    if os.name != 'nt':
+        found = shutil.which(name)
+        if found:
+            return found
+    return bundled
+
+
+PROGRAMS = {'ffmpeg': _program('ffmpeg'), 'node': shutil.which('node') or r'D:\AI\nodejs\node.exe'}
 BRIDGE = os.path.join(ROOT, 'android', 'app', 'src', 'main', 'python')       # 手机版的 Python（android_bridge、cloud_bridge）
 _box = None
 
@@ -31,6 +46,8 @@ def sandbox():
         _box = tempfile.mkdtemp(prefix='vd-test-')
         atexit.register(shutil.rmtree, _box, True)
         os.environ['APPDATA'] = _box
+        # 测试沙箱明确标记：macOS 下不访问真实钥匙串，也不退化为明文（见 app/secure_store.py）。
+        os.environ['VD_TEST_SANDBOX'] = '1'
         if ROOT not in sys.path:
             sys.path.insert(0, ROOT)
         # 项目文件夹里可能有旧版留下的数据。数据文件夹是空的，config.py 就会去那里搬；B站 登录的旧文件搬完还会删掉。
@@ -55,7 +72,7 @@ def needs_program(name):
     """要用到 ffmpeg、node 的测试（在哪见 PROGRAMS），没有就跳过。发布前检查（VD_FULL）里少了就算没过，除非说好了没有（VD_WITHOUT）"""
     paths = [PROGRAMS[name]]
     if name == 'ffmpeg':
-        paths.append(os.path.join(ROOT, 'ffmpeg', 'ffprobe.exe') if os.name == 'nt' else shutil.which('ffprobe') or 'ffprobe')
+        paths.append(os.path.join(ROOT, 'ffmpeg', 'ffprobe' + EXE))
     missing = [p for p in paths if not os.path.isfile(p)]
     have = not missing
     if not have and os.environ.get('VD_FULL') and os.environ.get('VD_WITHOUT') != name:
