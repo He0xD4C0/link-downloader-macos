@@ -14,6 +14,8 @@ _DUPLICATE = -25299
 
 @functools.lru_cache(maxsize=1)
 def key():
+    if (os.environ.get('VD_TEST_SANDBOX') or '').strip() == '1' or (os.environ.get('APPDATA') or '').strip():
+        raise OSError('测试沙箱不访问真实钥匙串')
     security = ctypes.CDLL('/System/Library/Frameworks/Security.framework/Security')
     credentials = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p]
     find = security.SecKeychainFindGenericPassword
