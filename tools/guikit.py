@@ -845,6 +845,8 @@ def same_as_list(test):
         ('SettingsPanel', '文字', '小红书、抖音和快手的解析与下载不使用系统代理。手动填写的代理仍优先。'),
         ('SettingsPanel', '文字', '从 Mac 项目检查更新。可选 GitHub 或镜像下载，校验通过后打开安装映像。'),
         ('SettingsPanel', '文字', '当前版本 {APP_VERSION} · macOS'),
+        ('SettingsPanel', '输入', 'N'),
+        ('DetailsDialog', '文字', '标题'),
     }
     win_only = {
         ('SettingsPanel', '文字', '当前版本 {APP_VERSION}'),
