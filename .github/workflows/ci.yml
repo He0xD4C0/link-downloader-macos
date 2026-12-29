@@ -117,6 +117,11 @@ jobs:
           cache-dependency-path: pan/go.sum
       - name: 安装依赖
         run: python -X utf8 -m pip install -r requirements.txt pyflakes==4.1.0
+      - name: 安装测试用 FFmpeg（仅 PATH，不内置进应用）
+        run: |
+          brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+          ffmpeg -version | head -1
+          ffprobe -version | head -1
       - name: 检查脚本语法与 Python 编译
         run: |
           bash -n tools/build_macos.sh
