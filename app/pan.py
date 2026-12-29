@@ -34,6 +34,25 @@ DATA_DIR = os.path.join(USER_DIR, 'pan')
 OLD_PANDL_DIR = os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'PanDL')
 extra_env = None            # 可选：callable() -> dict，启动网盘引擎时合并进子进程环境变量
 
+
+def _darwin_pan_env():
+    """测试/便携兼容：持久化 engine_key.bin（secure_store 加密）。正常启动优先使用 macos_secrets 确定性派生密钥。"""
+    if sys.platform != 'darwin':
+        return None
+    from . import secure_store
+    if not secure_store.available():
+        return None
+    path = os.path.join(DATA_DIR, 'engine_key.bin')
+    raw = secure_store.read(path)
+    if not raw or len(raw) != 32:
+        raw = os.urandom(32)
+        secure_store.write(path, raw)
+    return {'PAN_ENGINE_KEY': raw.hex()}
+
+
+if sys.platform == 'darwin':
+    extra_env = _darwin_pan_env
+
 # 平台 ID → 名称（顺序就是界面里的顺序）
 PROVIDERS = {'baidu': '百度网盘', 'quark': '夸克网盘', 'pan123': '123云盘', 'mega': 'Mega',
              'uc': 'UC网盘', 'xunlei': '迅雷云盘',
@@ -202,8 +221,11 @@ class Engine(QObject):
         try:
             env = None
             if sys.platform == 'darwin':
-                from .macos_secrets import key
-                engine_key = hmac.digest(key(), b'pan-engine', 'sha256').hex()
+                try:
+                    from .macos_secrets import key
+                    engine_key = hmac.digest(key(), b'pan-engine', 'sha256').hex()
+                except Exception:  # noqa: BLE001 - 测试沙箱/无钥匙串时退回持久化密钥
+                    engine_key = (_darwin_pan_env() or {}).get('PAN_ENGINE_KEY', '')
                 env = {**os.environ, 'PAN_ENGINE_KEY': engine_key,
                        'PAN_PIKPAK_SETTINGS': os.path.join(USER_DIR, 'config.json'),
                        'PAN_BT_SETTINGS': os.path.join(USER_DIR, 'config.json')}
