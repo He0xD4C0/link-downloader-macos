@@ -786,6 +786,7 @@ class FastDownloader:
         self._error = None
         self._segs = []
         self._fatal = None
+        self._completed = False
         self._alive = 0                 # 最多开几条。服务器不喜欢太多连接时会减少
         self._live = 0                  # 正在干活的连接（不算卡死了、不等它的）
         self._zombies = 0               # 不等它了、但是还没醒过来的连接
@@ -829,6 +830,8 @@ class FastDownloader:
         # 进度回调（例如测试或界面处理完最后一次进度时）可能刚刚发出暂停/取消信号；
         # 在宣布下载完成前再确认一次，避免「点了取消却直接下完」。
         self._check_cancel()
+        if self._completed:
+            self._drop_state()
         self.check_part()
         return self.path
 
@@ -1008,8 +1011,8 @@ class FastDownloader:
                 **({'file': part_identity(self.path), 'mtime_ns': os.stat(self.path).st_mtime_ns} if self.bind_part else {}),
                 'total': total, 'segments': segments}
 
-    def _save_state(self, force=False):
-        if not self.state_path or not self._segs:
+    def _save_state(self, force=False, final=False):
+        if not self.state_path or not (self._segs or final):
             return
         now = time.monotonic()
         with self._lock:
@@ -1119,14 +1122,23 @@ class FastDownloader:
         for i in range(n):
             self._start(i)
         self._watch()
-        self._save_state(force=True)
+        complete = self.done >= total and not any(s.remaining() > 0 for s in self._segs)
+        self._save_state(force=True, final=complete)
         if self._fatal:
             raise self._fatal
-        if self.done < total or any(s.remaining() > 0 for s in self._segs):
+        if not complete:
             if self.is_cancelled():
                 raise Cancelled()
             raise DownloadFailed(f'下载不完整（{self.done}/{total}）')
-        self._drop_state()
+        if self.is_cancelled():
+            # 收尾时用户正好点了暂停：保留进度，下次直接改名/续完，不用从头下。
+            raise Cancelled()
+        # 注意：不能在这里删进度文件。run() 收尾之前还会再调一次 _check_cancel()；
+        # 进度回调（比如暂停）可能就在 _report() 里刚发出取消信号。那之后
+        # _check_cancel() 会抛 Cancelled，但此时进度文件已经被删了，重试时
+        # 会被当成「单连接留下的后缀」从头开始（见 _load_state）。
+        # 统一在 run() 确认没有被取消之后再删。
+        self._completed = True
 
     def _stopping(self):
         return self._fatal is not None or self.is_cancelled()
