@@ -198,7 +198,7 @@ def load_fonts():
     if 'VDSerif' not in fams:
         SERIF = 'Georgia'
     if 'VDSans' not in fams:
-        LATIN = 'Segoe UI'
+        LATIN = 'Helvetica Neue' if sys.platform == 'darwin' else 'Segoe UI'
     # 设置里选了电脑上装的字体（比如自己装的 Anthropic Sans）：装了才用，卸掉了就退回默认
     global SANS
     installed = set(QFontDatabase.families())

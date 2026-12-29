@@ -824,7 +824,9 @@ class FastDownloader:
             if (self.bind_part or self.restored) and os.path.lexists(self.path):
                 raise ChangedPart('服务器暂不支持续传，已保留进度')
             self._single()
+        self._check_cancel()
         self._report(force=True)
+        self._check_cancel()
         self.check_part()
         return self.path
 
