@@ -119,6 +119,7 @@ class MainWindow(CloudMixin, PanMixin, TgMixin, SniffMixin, UpdateMixin, BiliMix
         self.tray: QSystemTrayIcon | None
         self._tray_tip: str
         self.log_view: QPlainTextEdit
+        self._log_handler: object | None
 
         # 侧边栏和账号
         self.sidebar: QFrame

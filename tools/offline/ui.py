@@ -1109,7 +1109,8 @@ class MirrorTargetTest(unittest.TestCase):
         rel = {'digest': 'a' * 64, 'version': '9.0.0'}
         self.assertEqual(win._update_busy_count(), 8)
         win.ai.pending.assert_called_with(everyone=True)
-        with patch.object(update_mixin.ui, 'alert'), patch.object(task_store, 'save') as save, \
+        with patch.object(update_mixin.sys, 'platform', 'win32'), \
+                patch.object(update_mixin.ui, 'alert'), patch.object(task_store, 'save') as save, \
                 patch.object(install_update, 'launch') as launch:
             win._install_update('test', rel)
             save.assert_not_called()

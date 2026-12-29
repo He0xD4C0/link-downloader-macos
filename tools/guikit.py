@@ -802,7 +802,7 @@ def words(w):
             return '默认（VDSans，开源） ¦ VDSans ¦ VDSerif'
         if first.startswith('默认（VDSerif，开源）'):
             return '默认（VDSerif，开源） ¦ VDSans ¦ VDSerif'
-        if first.startswith('默认（微软雅黑）'):
+        if first.startswith(('默认（微软雅黑）', '默认（Microsoft YaHei UI）', '默认（PingFang SC）')):
             return '默认（微软雅黑）'
         return ' ¦ '.join(_plain(x.itemText(i)) for i in range(x.count()))
     out += [('下拉', combo_text(x)) for x in seen if isinstance(x, QComboBox)]

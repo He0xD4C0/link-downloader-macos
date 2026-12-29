@@ -9,7 +9,6 @@ import logging
 import json
 import re
 import struct
-from urllib.parse import urlsplit
 import threading
 import time
 import urllib.parse
@@ -1063,13 +1062,6 @@ class XiaoHongShuNoteIE(InfoExtractor):
     def _real_extract(self, url):
         from .explain import login_page
         note_id = self._match_valid_url(url).group('id')
-        webpage, handle = self._download_webpage_handle(url, note_id, '下载笔记页', headers=self._HEADERS)
-        url = handle.url
-        path = urlsplit(url).path
-        if path.startswith('/login'):
-            self.raise_login_required('小红书要求登录后才能看这篇笔记')
-        if path.startswith('/404'):
-            raise ExtractorError('小红书返回了页面不可用提示，请在小红书打开笔记，重新复制完整分享链接', expected=True)
         if not note_id:
             url, _ = _open_share(self, url, headers=self._HEADERS)
             note_id = self._search_regex(r'/(?:explore|discovery/item|user/profile/[\da-f]+)/([\da-f]{24})',

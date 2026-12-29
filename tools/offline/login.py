@@ -1038,6 +1038,8 @@ class UcWebLoginTest(unittest.TestCase):
             launch.assert_not_called()
 
 
+@unittest.skipUnless(os.path.isfile(os.path.join(ROOT, 'android', 'app', 'src', 'main', 'java', 'com', 'videodl', 'app', 'LoginPage.kt')),
+                     'SKIP (target scope): 仓库不含 Android Kotlin')
 class PhoneLoginPageTest(unittest.TestCase):
     @needs_program('node')
     def test_pull_inside_a_dialog(self):
