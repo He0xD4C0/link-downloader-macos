@@ -309,19 +309,27 @@ class RequirementsAndGuiTests(unittest.TestCase):
         import re
         root = pathlib.Path(__file__).resolve().parent.parent
         def parse(path):
-            out = {}
+            out, darwin = {}, {}
             for line in (root / path).read_text(encoding='utf-8').splitlines():
                 line = line.split('#', 1)[0].strip()
                 if not line:
                     continue
+                marker = ''
+                if ';' in line:
+                    line, marker = (part.strip() for part in line.split(';', 1))
                 m = re.match(r'^([A-Za-z0-9_.\-]+(?:\[[^\]]+\])?)==([^\s]+)$', line)
                 if m:
                     out[m.group(1)] = m.group(2)
-            return out
-        up = parse('requirements.txt')
-        mac = parse('requirements-macos.txt')
+                    if 'darwin' in marker:
+                        darwin[m.group(1)] = m.group(2)
+                elif m is None:
+                    m2 = re.match(r'^([A-Za-z0-9_.\-]+(?:\[[^\]]+\])?)==([^\s]+)$', marker) if False else None
+            return out, darwin
+        up, up_darwin = parse('requirements.txt')
+        mac, _ = parse('requirements-macos.txt')
         for pkg, ver in mac.items():
-            self.assertEqual(up.get(pkg), ver, f'version mismatch for {pkg}')
+            want = up_darwin.get(pkg, up.get(pkg))
+            self.assertEqual(want, ver, f'version mismatch for {pkg}')
 
     def test_full_gui_starts_offscreen(self):
         import importlib.util

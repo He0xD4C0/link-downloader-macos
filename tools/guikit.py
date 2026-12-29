@@ -279,6 +279,7 @@ def fake_download(*_a, **_k):
 def guard():
     """要换掉的：[(对象, 属性, 换成什么)]"""
     from app import uc_login, xunlei
+    from app import proc_job, sysplat
     net = deny('想连网', lambda *a, **k: a[-1] if a else k)
     out = [
         # 网络：本机地址也拦（系统代理就在本机，连它等于上网了）。curl 不走 Python 的 socket，start() 里让它装作没装
@@ -293,11 +294,13 @@ def guard():
         *((mod, 'reveal_in_explorer', opened('reveal')) for mod in app_modules().values()
           if vars(mod).get('reveal_in_explorer') is gui.reveal_in_explorer),
         *((mod, 'reveal_path', opened('reveal')) for mod in app_modules().values() if 'reveal_path' in vars(mod)),
+        (sysplat, 'open_path', opened('startfile')),
+        (sysplat, 'reveal_path', opened('reveal')),
+        (sysplat, 'notify', opened('notify')),
+        (proc_job, 'stay_awake', lambda: None),
         (QProcess, 'startDetached', deny('想开程序', lambda *a: a)),
-        (os, 'startfile', opened('startfile')), (QDesktopServices, 'openUrl', opened('openUrl')),
-        # 各页和控件也会直接导入这个函数，逐处替换，真正的进程启动仍由上面拦截。
-        *((mod, 'reveal_in_explorer', opened('reveal')) for mod in app_modules().values()
-          if vars(mod).get('reveal_in_explorer') is gui.reveal_in_explorer),
+        *([(os, 'startfile', opened('startfile'))] if hasattr(os, 'startfile') else []),
+        (QDesktopServices, 'openUrl', opened('openUrl')),
         (gui, 'greeting', lambda name='', now=None: f'问候语，{name}' if name else '问候语'),        # 真的是随机挑一句
         (QFileDialog, 'getOpenFileName', lambda *_a, **_k: (FILES[0] if FILES else '', '')),
         (QFileDialog, 'getOpenFileNames', lambda *_a, **_k: (list(FILES), '')),
@@ -312,6 +315,7 @@ def guard():
         (core.DownloadManager, '_worker', lambda self, _task: None),
         # 解析
         (core, 'extract', fake_extract), (collection, 'probe', lambda info, *_a, **_k: info.get('collection')),
+        (core, '_find_js_runtimes', lambda verify=True: {'node': {'path': 'node'}}),
         (page_sniff, 'sniff_static', lambda _url, **_k: ('网页标题', SNIFFED.get('static', []))),
         (page_sniff, 'sniff_dynamic', fake_sniff), (comments.Fetcher, 'fetch', fake_comments),
         # 浏览器、B站登录
