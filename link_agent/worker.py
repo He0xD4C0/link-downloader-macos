@@ -364,7 +364,10 @@ def handoff(store, key):
             if proc and proc.returncode != EXECUTOR_BUSY:
                 break
             try:
-                proc = store.runtime.start('drain')
+                # 只结束 MCP 主进程的宿主（例如 IDE / Codex 重启服务）时，已经启动的后台 drain
+                # 进程要能继续把下载做完；Windows 下不能用 MCP 自己的 Job 把它一起结束。
+                with proc_job.detached():
+                    proc = store.runtime.start('drain')
             except OSError:
                 break
         time.sleep(.08)
