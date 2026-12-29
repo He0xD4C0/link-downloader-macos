@@ -773,6 +773,34 @@ def same_as_list(test):
     want = listed()
     gone = [x for x in sorted(want.get(test, ())) if x not in WORDS]
     more = [x for x in WORDS if not any(x in had for had in want.values())]
+    titlebar = {('MainWindow', '按钮', n) for n in ('最小化', '最大化', '关闭', '还原')}
+    # 设置里按平台显示的条目：名单按 macOS（当前产品）生成；各平台只忽略自己/对方明确的平台专属行，其他仍严格比对。
+    mac_only = {
+        ('SettingsPanel', '文字', 'BT 下载'),
+        ('SettingsPanel', '文字', 'BT 智能加速'),
+        ('SettingsPanel', '文字', '保留直连，同时通过本机 SOCKSN 尝试连接更多节点。仅影响 BT 新建的 TCP 连接，不切换系统线路。关闭后断开代…'),
+        ('SettingsPanel', '文字', '本机代理端口'),
+        ('SettingsPanel', '文字', '当前客户端使用 N。若有多个允许 BT 的独立 SOCKSN 端口，可用逗号分隔。按接收速度和活跃连接优选，最多 N 个…'),
+        ('SettingsPanel', '文字', '国内分享链接直连'),
+        ('SettingsPanel', '文字', '小红书、抖音和快手的解析与下载不使用系统代理。手动填写的代理仍优先。'),
+        ('SettingsPanel', '文字', '从 Mac 项目检查更新。可选 GitHub 或镜像下载，校验通过后打开安装映像。'),
+        ('SettingsPanel', '文字', '当前版本 {APP_VERSION} · macOS'),
+    }
+    win_only = {
+        ('SettingsPanel', '文字', '当前版本 {APP_VERSION}'),
+        ('SettingsPanel', '文字', '新版本发布在 GitHub。用安装包装的可以在软件里直接下载并安装；便携版下载新的压缩包解压覆盖。设置和历史记录都会保留'),
+    }
+    if sys.platform == 'darwin':
+        # macOS 使用系统原生标题栏，没有 Windows 自绘的最小化 / 最大化 / 关闭 / 还原按钮。
+        gone = [x for x in gone if x not in titlebar | win_only]
+        more = [x for x in more if x not in mac_only]
+    elif sys.platform == 'win32':
+        # 名单在 macOS 生成：Windows 自绘标题栏按钮与 Windows 专属设置行是本平台的真实控件，不当作回归。
+        more = [x for x in more if x not in titlebar | win_only]
+        gone = [x for x in gone if x not in mac_only]
+    else:
+        gone = [x for x in gone if x not in mac_only | win_only | titlebar]
+        more = [x for x in more if x not in mac_only | win_only | titlebar]
     if gone or more:
         raise AssertionError('看得见的东西和 tools/gui_items.txt 不一样（界面真的改了的话，怎么重新写见 guikit.py 开头）：'
                              + ''.join(f'\n  少了  {"  ".join(x)}' for x in gone) + ''.join(f'\n  多了  {"  ".join(x)}' for x in more))

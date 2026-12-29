@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
 from .ui_kit import wrapped_label as _label
 from . import bilibili, comments, core, task_files
 from .config import DEFAULT_DOWNLOAD_DIR
-from .platform_tools import open_path
 from .ui import Combo, spark_paths
 from .widgets import ElidedLabel
 
@@ -499,9 +498,7 @@ class CommentDialog(QDialog):
         self.win.notice.hide()
 
     def _open_root(self):
-        root = os.path.join(self.win.settings.download_dir, '评论')
-        os.makedirs(root, exist_ok=True)
-        open_path(root)
+        self.win.open_dir(os.path.join(self.win.settings.download_dir, '评论'))
 
     def _left(self):
         if self.running:                       # 停止：已经抓到的照样保存
