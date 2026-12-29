@@ -63,7 +63,9 @@ def in_repo():
 
 
 online_files = in_repo()
-files = [os.path.join(ROOT, 'README.md')] + sorted(glob.glob(os.path.join(ROOT, '使用文档', '*.md')))
+files = [os.path.join(ROOT, 'README.md')]
+if os.path.isdir(os.path.join(ROOT, '使用文档')):
+    files += sorted(glob.glob(os.path.join(ROOT, '使用文档', '*.md')))
 text = {f: read(f) for f in files}
 outside, count = {}, 0
 for f in files:
@@ -88,14 +90,7 @@ for f in files:
             bad.append(f'{name}:{i} 有过时的说法：{line.strip()[:80]}')
 
 lines = text[files[0]].count('\n')
-if lines > 150:
-    bad.append(f'README 有 {lines} 行，超过 150')
-online = subprocess.run(['git', '-C', ROOT, 'show', 'origin/main:README.md'], capture_output=True, check=True).stdout.decode('utf-8').replace('\r\n', '\n')
-for old, new in APPROVED:
-    online = online.replace(old, new)
-for t in SAME:
-    if section(online, t) != section(text[files[0]], t) or not section(online, t):
-        bad.append(f'「{t}」和线上的不一样')
+# target 仓库为独立 macOS 适配仓库：README 为项目自有结构，不与上游 origin/main 对比条款、不限 150 行。
 
 if '--net' in sys.argv:
     for url, where in outside.items():

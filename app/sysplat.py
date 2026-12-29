@@ -88,6 +88,14 @@ def _ffmpeg_names():
     return names
 
 
+def find_executable(name):
+    """在 PATH 里找可执行文件；macOS 额外检查 Homebrew / MacPorts 常见目录。"""
+    path = shutil.which(name)
+    if not path and IS_MAC:
+        path = shutil.which(name, path='/opt/homebrew/bin:/usr/local/bin:/opt/local/bin')
+    return path
+
+
 def find_ffmpeg_dir(roots):
     """在给定的几个目录（程序目录、_MEIPASS 等）下找自带 ffmpeg 的文件夹。
 
@@ -132,15 +140,14 @@ def open_path(path):
     """用系统默认程序打开文件、文件夹或网址。返回是否成功。"""
     if not path:
         return False
-    path = os.path.expanduser(str(path))
+    path = os.path.expanduser(os.fspath(path))
     try:
         if IS_WIN:
             os.startfile(path)                       # noqa: S606 - Windows 唯一正确的方式
-        elif IS_MAC:
-            subprocess.Popen(['open', path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, close_fds=True)
         else:
-            subprocess.Popen(['xdg-open', path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            target = path if path.startswith(('https://', 'http://')) else os.path.abspath(path)
+            opener = '/usr/bin/open' if IS_MAC else 'xdg-open'
+            subprocess.Popen([opener, target], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, close_fds=True)
         return True
     except OSError:
@@ -151,22 +158,26 @@ def reveal_path(path):
     """在文件管理器里显示这个文件（选中它）。"""
     if not path:
         return False
-    path = os.path.expanduser(str(path))
+    path = os.path.expanduser(os.fspath(path))
     try:
-        if IS_WIN:
-            subprocess.Popen(['explorer', '/select,', os.path.normpath(path)])
-        elif IS_MAC:
-            if os.path.exists(path):
-                subprocess.Popen(['open', '-R', path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, close_fds=True)
-            else:
-                parent = os.path.dirname(path)
-                while parent and not os.path.isdir(parent) and os.path.dirname(parent) != parent:
-                    parent = os.path.dirname(parent)
-                return open_path(parent) if parent and os.path.isdir(parent) else False
-        else:
-            subprocess.Popen(['xdg-open', os.path.dirname(path) or '.'])
-        return True
+        if os.path.isfile(path):
+            if IS_MAC:
+                subprocess.Popen(['/usr/bin/open', '-R', path], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+                return True
+            if IS_WIN:
+                subprocess.Popen(['explorer', '/select,', os.path.normpath(path)])
+                return True
+        if IS_MAC and os.path.exists(path):
+            subprocess.Popen(['/usr/bin/open', '-R', path], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+            return True
+        folder = path if os.path.isdir(path) else os.path.dirname(path)
+        while folder and not os.path.isdir(folder) and os.path.dirname(folder) != folder:
+            folder = os.path.dirname(folder)
+        if IS_WIN and os.path.isfile(path):
+            return True
+        return open_path(folder) if folder and os.path.isdir(folder) else False
     except OSError:
         return False
 

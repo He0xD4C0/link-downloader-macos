@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import lzma
+import os
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +12,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 import build_release as pack
+
+_HAS_ANDROID = os.path.isfile(os.path.join(pack.ROOT, 'android', 'app', 'build.gradle.kts'))
+_HAS_INSTALLER = os.path.isfile(os.path.join(pack.ROOT, 'installer.iss'))
 
 
 class CheckLogsTest(unittest.TestCase):
@@ -49,7 +53,9 @@ class CheckLogsTest(unittest.TestCase):
                 check.tidy()
 
 
+@unittest.skipUnless(_HAS_ANDROID, 'SKIP (target scope): 仓库不含 Android 工程')
 class AndroidNoticeTest(unittest.TestCase):
+    @unittest.skipUnless(_HAS_ANDROID, 'SKIP (target scope): 仓库不含 Android 工程')
     def test_jsr305_concurrent_credit(self):
         data = pack.notices.check_sources()
         if 'com.google.code.findbugs:jsr305:3.0.2' in data['android']['runtime']:
@@ -92,6 +98,7 @@ class BuildReleaseTest(unittest.TestCase):
         for name in self.keep:
             self.assertEqual((self.root / name).read_bytes(), name.encode())
 
+    @unittest.skipUnless(_HAS_ANDROID and _HAS_INSTALLER, 'SKIP (target scope): 无 Android / Windows installer 工程')
     def test_missing_or_invalid(self):
         pack.preflight()
         for name in self.files.keys() - {'pan/bin/pan-engine.exe'}:
@@ -133,6 +140,7 @@ class BuildReleaseTest(unittest.TestCase):
             run.assert_not_called()
         self.assertEqual(len(list((self.root / 'dist').iterdir())), 2)
 
+    @unittest.skipUnless(_HAS_INSTALLER and _HAS_ANDROID, 'SKIP (target scope): 无 Windows installer / Android 工程')
     def test_compiler_failure_stops_before_zip_and_apk(self):
         def simulate(args, **kwargs):
             if 'PyInstaller' in args:
@@ -180,6 +188,7 @@ class BuildReleaseTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 mpz.output_root([])
 
+    @unittest.skipUnless(_HAS_INSTALLER and _HAS_ANDROID, 'SKIP (target scope): 无 Windows installer / Android 工程')
     def test_installer_notice_payload(self):
         path = self.root / 'installer.exe'
         copies = [(pack.notices.ROOT / 'notices' / (k + '.txt')).read_bytes() for k in ('windows', 'common')]
@@ -193,6 +202,7 @@ class BuildReleaseTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     pack.notices.check_installer(path)
 
+    @unittest.skipUnless(_HAS_INSTALLER and _HAS_ANDROID, 'SKIP (target scope): 无 Windows installer / Android 工程')
     def test_new_output_and_fresh_stamps(self):
         a, b = pack.new_output('a' * 40), pack.new_output('a' * 40)
         self.assertNotEqual(a, b)

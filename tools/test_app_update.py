@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 import urllib.error
 from unittest import mock
 
@@ -855,6 +856,7 @@ class InstallHere(unittest.TestCase):
         with mock.patch.object(winreg, 'OpenKey', side_effect=FileNotFoundError):
             self.assertFalse(self.is_registered(self.root))
 
+    @unittest.skipUnless((Path(__file__).resolve().parents[1] / 'installer.iss').is_file(), 'SKIP (target scope): 无 Windows installer.iss')
     def test_opens_after_update(self):
         """入口到 ssPostInstall 才换好。[Run] 里不写 postinstall 的，Inno 在那之前就来问要不要打开：更新完永远不会自己打开"""
         from pathlib import Path
@@ -863,6 +865,7 @@ class InstallHere(unittest.TestCase):
         self.assertEqual([sorted({'postinstall', 'skipifsilent', 'skipifnotsilent'} & set(line.replace(';', ' ').split())) for line in opens],
                          [['postinstall', 'skipifsilent'], ['postinstall', 'skipifnotsilent']])
 
+    @unittest.skipUnless((Path(__file__).resolve().parents[1] / 'installer.iss').is_file(), 'SKIP (target scope): 无 Windows installer.iss')
     def test_same_installation_identity_as_setup(self):
         from pathlib import Path
         setup = (Path(__file__).resolve().parents[1] / 'installer.iss').read_text(encoding='utf-8-sig')

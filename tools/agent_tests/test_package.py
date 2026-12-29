@@ -3,6 +3,7 @@ import ast
 import subprocess
 import sys
 from pathlib import Path
+import unittest
 from unittest import TestCase
 
 from link_agent import runtime
@@ -45,6 +46,19 @@ class Package(TestCase):
         self.load(without['agent_main.py'], ['agent_main', *helper, 'yt_dlp.extractor.youtube.jsc._builtin.deno'])
         self.load(without['main.py'], ['app.gui', 'app.qr_import', 'link_agent.workspace'])
 
+    def test_macos_target_identity(self):
+        spec = text('build.spec')
+        self.assertIn('io.github.moyerzhang.linkdownloader.macos', spec)
+        self.assertIn("'LSMinimumSystemVersion': '15.0'", spec)
+        self.assertIn('LinkDownloaderMCP', spec)
+        self.assertIn('LINKDOWNLOADER_MEDIA_DIR', spec)
+        self.assertIn('xunlei_web.js', spec)
+        for file in ('SKILL.md', 'agents/openai.yaml'):
+            self.assertTrue((ROOT / 'skills' / 'link-downloader' / file).is_file())
+
+    @unittest.skipUnless(
+        all((ROOT / f).is_file() for f in ('installer.iss', 'tools/make_portable_zip.py', 'tools/build_release.py')),
+        'SKIP (target scope): Windows installer/packaging files intentionally excluded')
     def test_names_agree_at_every_step(self):
         name, spec, setup = runtime.PROGRAM, text('build.spec'), text('installer.iss')
         self.assertIn(f"\nMCP_NAME = '{name}'", text('tools', 'make_portable_zip.py'))

@@ -25,7 +25,6 @@ for _name in (('common', 'manifest') if macos else ('common', 'windows')):
     if os.path.isfile(_p):
         datas.append((_p, 'notices'))
 # AI 助手的说明书：软件准备对话文件夹时从这里复制过去（link_agent/workspace.py）
-datas += [('skills/link-downloader/' + name, os.path.dirname('skills/link-downloader/' + name)) for name in ('SKILL.md', 'agents/openai.yaml')]
 with open(os.path.join(work, 'ytdlp_version.txt'), 'w', encoding='utf-8') as _f:
     _f.write(_ytv.__version__)
 datas.append((os.path.join(work, 'ytdlp_version.txt'), '.'))

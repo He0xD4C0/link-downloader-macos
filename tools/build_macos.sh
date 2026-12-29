@@ -23,7 +23,7 @@ if [[ -n "${LINKDOWNLOADER_MEDIA_DIR:-}" ]]; then
     fi
 fi
 
-CGO_ENABLED=0 "${LINKDOWNLOADER_GO:-go}" -C pan build -tags nowebtorrent,purego_utp \
+CGO_ENABLED=0 "${LINKDOWNLOADER_GO:-go}" -C pan build -tags nowebtorrent,purego_utp,nosqlite \
     -trimpath -ldflags '-s -w' -o bin/pan-engine ./cmd/pan-engine
 
 PY="${LINKDOWNLOADER_PYTHON:-}"
