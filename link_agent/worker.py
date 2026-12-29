@@ -366,7 +366,12 @@ def handoff(store, key):
             try:
                 # 只结束 MCP 主进程的宿主（例如 IDE / Codex 重启服务）时，已经启动的后台 drain
                 # 进程要能继续把下载做完；Windows 下不能用 MCP 自己的 Job 把它一起结束。
-                with proc_job.detached():
+                # POSIX 下保留进程组追踪：MCP 正常退出（atexit）时要按组结束 drain，
+                # 宿主被按进程组结束时 SDK 也能清理整棵进程树。
+                if os.name == 'nt':
+                    with proc_job.detached():
+                        proc = store.runtime.start('drain')
+                else:
                     proc = store.runtime.start('drain')
             except OSError:
                 break
