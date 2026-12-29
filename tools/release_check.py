@@ -79,7 +79,7 @@ def checks(race=False, net=False, bare=False, no_ffmpeg=False):
     android_tree = os.path.isfile(os.path.join(ROOT, 'android', 'app', 'build.gradle.kts'))
     d = {
         '两端一致性': test('consistency'),
-        '没用到的变量和拼错的名字': py('-m', 'pyflakes', 'app', 'tools', *( ['android/app/src/main/python'] if android_tree else []), 'main.py', 'agent_main.py'),
+        '没用到的变量和拼错的名字': py('-m', 'pyflakes', 'app', 'link_agent', 'tools', *( ['android/app/src/main/python'] if android_tree else []), 'main.py', 'agent_main.py'),
         '不该公开的东西': py('tools/no_leak.py'),
         'README 和使用文档': py('tools/check_readme.py', *['--net'] * net),
         '按钮名': py('tools/check_labels.py'),
