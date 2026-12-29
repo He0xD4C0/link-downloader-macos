@@ -156,6 +156,8 @@ def install(progress=None, proxy=''):
         with zipfile.ZipFile(part) as z, z.open(executable_name('deno')) as src, open(tmp_exe, 'wb') as dst:
             while chunk := src.read(1024 * 1024):
                 dst.write(chunk)
+        if os.name != 'nt':
+            os.chmod(tmp_exe, 0o755)
         exe_sha = fsutil.sha256(tmp_exe)
         if sys.platform == 'darwin':
             os.chmod(tmp_exe, 0o755)
