@@ -32,7 +32,6 @@ BUILTIN_SECTIONS = [('bilibili', 'B站', 'brand_bilibili', VIDEO), ('x', 'X', 'b
                     ('channels', '视频号', 'brand_channels', VIDEO),         # 9：微信视频号（2.8.0）
                     ('baidu', '百度网盘', 'brand_baidupan', PAN), ('quark', '夸克网盘', 'brand_quark', PAN),
                     ('pan123', '123云盘', 'brand_123pan', PAN), ('mega', 'Mega', 'brand_mega', PAN),
-                    ('pikpak', 'PikPak', 'cloud', PAN),
                     ('telegram', 'Telegram', 'brand_telegram', PAN),       # 5：Telegram 频道（2.6.0）
                     ('torrent', 'BT 种子', 'magnet', PAN),                    # 6：磁力链接 / BT 种子（2.7.0）
                     ('pikpak', 'PikPak', 'brand_pikpak', PAN),               # 7：PikPak 分享（2.8.0）

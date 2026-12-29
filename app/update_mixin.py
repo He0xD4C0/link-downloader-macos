@@ -221,12 +221,15 @@ class UpdateMixin:
         """退出前再确认任务、安装位置和文件内容。任何一步没通过都留在原版。"""
         if sys.platform == 'darwin':
             from .platform_tools import open_path
+            notify = getattr(self, 'notify', None)
             try:
                 open_path(path)
             except OSError as exc:
-                self.notify(f'安装映像打不开：{exc}', 'error')
+                if notify:
+                    notify(f'安装映像打不开：{exc}', 'error')
                 return
-            self.notify('校验通过。请在下载结束后退出软件，把新版本拖入「应用程序」并选择替换。', 'ok')
+            if notify:
+                notify('校验通过。请在下载结束后退出软件，把新版本拖入「应用程序」并选择替换。', 'ok')
             return
         from . import install_update, task_store
         if self._update_busy_count():

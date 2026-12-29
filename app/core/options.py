@@ -2,6 +2,7 @@
 from ..platform_tools import executable_name, system_executable
 import os
 import re
+import shutil
 import sys
 import time
 from .. import runtime_update, core
@@ -73,7 +74,7 @@ def _find_js_runtimes(verify=True):
             continue
         bundled = next((path for root in (ROOT, getattr(sys, '_MEIPASS', ROOT))
                         if os.path.isfile(path := os.path.join(root, 'runtime', executable_name(name)))), None)
-        path = bundled or system_executable(name)
+        path = bundled or shutil.which(name) or system_executable(name)
         if path:
             runtimes[name] = {'path': path}
     return runtimes

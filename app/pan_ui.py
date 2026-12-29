@@ -604,7 +604,6 @@ class PanCard(Card):
         self.win._update_res_label()
         ticket = self._opening
         link = dict(self.link, provider='xunlei') if self.cloud_magnet else self.link
-        log.info('开始解析 · %s 分享', self.name)
         self.req = self.engine.call('openShare', {'link': link, 'pwd': self.pwd},
                                     lambda res, err: self._on_open(res, err, ticket))
 
@@ -615,8 +614,6 @@ class PanCard(Card):
             return
         self.req = None
         if err or (self.cloud_magnet and error_code(err)):
-            if err:
-                log.error('%s 分享解析失败 · %s', self.name, err)
             self.state, self.error = 'error', err or '迅雷云盘解析失败，请重新解析'
         elif self.cloud_magnet and (not res or not (res.get('sessionId') or '').strip()
                                     or not (res.get('downloadNote') or '').strip() or not res.get('entries')):
@@ -1935,8 +1932,6 @@ class QRLoginDialog(ui.Modal):
         self.status.setText(message or (self.WEB_STATES if self.web else self.STATES).get(state, state))
 
     def _open(self):
-        if self.link and open_path(self.link):
-            return
         if self.link and not QDesktopServices.openUrl(QUrl(self.link)):
             self._copy()
             self.status.setText('打不开默认浏览器。网址已经复制，请粘贴到浏览器里打开')
