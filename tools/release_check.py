@@ -65,8 +65,14 @@ def checks(race=False, net=False, bare=False, no_ffmpeg=False):
         # -v：日志里写着每个测试的名字，卡住了看得出是哪一个，跳过的写着为什么。
         # PYTHONUTF8=0：和装好的软件一样用系统的编码，读写文字忘了写编码才会露馅（英文的 Windows 写不进中文，GitHub 上的就是）
         options = {'PYTHONUTF8': '0', **(env or have)}
-        if name == 'consistency' or (name == 'core_offline' and options.get('VD_FULL') and not no_ffmpeg):
-            options['VD_REQUIRED'] = ' '.join(REQUIRED[name])
+        # target-scope（无 Android Gradle / 发布说明）：VersionTest.test_version_code_grows 在 target 仓库刻意跳过，
+        # 排除这一条 Android 版本号必跑项；其余 consistency 必跑项和 Android 树存在时仍保持原严格要求。
+        android_tree = os.path.isfile(os.path.join(ROOT, 'android', 'app', 'build.gradle.kts'))
+        required = list(REQUIRED[name]) if name in REQUIRED else []
+        if name == 'consistency' and not android_tree:
+            required = [case for case in required if case != 'VersionTest.test_version_code_grows']
+        if required and (name == 'consistency' or (name == 'core_offline' and options.get('VD_FULL') and not no_ffmpeg)):
+            options['VD_REQUIRED'] = ' '.join(required)
         return [sys.executable, f'tools/test_{name}.py', '-v'], '.', options
 
     def go(*a, **env):
