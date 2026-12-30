@@ -247,6 +247,71 @@ class PackagingIdentityTests(unittest.TestCase):
         self.assertTrue((root / 'pan/cmd/pan-engine/lock_darwin.go').is_file())
         self.assertTrue((root / 'pan/internal/fsutil/rename_darwin.go').is_file())
 
+    def test_macos_media_dir_contract_matches_target(self):
+        """target 约定：必须显式提供 LINKDOWNLOADER_MEDIA_DIR，含 ffmpeg/ffprobe/deno 三件可执行文件。"""
+        root = pathlib.Path(__file__).resolve().parent.parent
+        build = (root / 'tools/build_macos.sh').read_text(encoding='utf-8')
+        self.assertIn('LINKDOWNLOADER_MEDIA_DIR:?', build)
+        self.assertIn('for helper in ffmpeg ffprobe deno', build)
+        self.assertNotIn('fetch_macos_media.py"', build)
+        spec = (root / 'build.spec').read_text(encoding='utf-8')
+        self.assertIn("os.environ['LINKDOWNLOADER_MEDIA_DIR']", spec)
+        self.assertIn("binaries.append((str(media / 'deno'), 'runtime'))", spec)
+        self.assertIn("for name in ('ffmpeg', 'ffprobe')", spec)
+        ci = (root / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        self.assertIn('fetch_macos_media.py', ci)
+        self.assertIn('export LINKDOWNLOADER_MEDIA_DIR="$PWD/build/macos-media"', ci)
+        self.assertIn('build/ffmpeg-filters.txt', ci)
+        self.assertIn('^ [.A-Z]+ +ass ', ci)
+
+    def test_fetch_media_verify_rejects_incomplete_and_accepts_pinned(self):
+        import importlib.util
+        import hashlib
+        import json
+        root = pathlib.Path(__file__).resolve().parent.parent
+        spec = importlib.util.spec_from_file_location('fetch_macos_media', root / 'tools/fetch_macos_media.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual({k: v['version'] for k, v in mod.MEDIA.items()},
+                         {'ffmpeg': '9.1', 'ffprobe': '9.1', 'deno': '2.7.6'})
+        for info in mod.MEDIA.values():
+            self.assertEqual(len(info['sha256']), 64)
+            self.assertTrue(all(len(sha) == 64 and url.startswith('https://') for url, sha, _ in info['sources']))
+        with tempfile.TemporaryDirectory() as d:
+            folder = pathlib.Path(d)
+            data = {name: name.encode() for name in mod.MEDIA}
+            manifest = {name: {'sha256': hashlib.sha256(body).hexdigest()} for name, body in data.items()}
+            with self.assertRaises(RuntimeError):
+                mod.verify_directory(folder, manifest)
+            for name, body in data.items():
+                (folder / name).write_bytes(body)
+                (folder / name).chmod(0o755)
+            self.assertTrue(mod.verify_directory(folder, manifest))
+            (folder / 'deno').write_bytes(b'tampered')
+            with self.assertRaisesRegex(RuntimeError, 'deno 校验不通过'):
+                mod.verify_directory(folder, manifest)
+            self.assertIsNotNone(json.dumps(mod.MEDIA))
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'build_macos.sh checks Darwin arm64 first')
+    def test_build_macos_requires_media_dir_and_executables(self):
+        import subprocess
+        root = pathlib.Path(__file__).resolve().parent.parent
+        env = {k: v for k, v in os.environ.items() if k != 'LINKDOWNLOADER_MEDIA_DIR'}
+        done = subprocess.run(['/bin/bash', 'tools/build_macos.sh', '--noconfirm'], cwd=root, env=env,
+                              capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('LINKDOWNLOADER_MEDIA_DIR', done.stderr)
+        with tempfile.TemporaryDirectory() as d:
+            for name in ('ffmpeg', 'ffprobe'):
+                f = pathlib.Path(d) / name
+                f.write_text('#!/bin/sh\n')
+                f.chmod(0o755)
+            env['LINKDOWNLOADER_MEDIA_DIR'] = d
+            done = subprocess.run(['/bin/bash', 'tools/build_macos.sh', '--noconfirm'], cwd=root, env=env,
+                                  capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn('找不到可执行组件', done.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

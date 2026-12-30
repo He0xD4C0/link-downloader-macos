@@ -5,11 +5,12 @@
 import base64
 import json
 import os
+import sys
 from pathlib import Path
 
 from app import secure_store
 
-from .runtime import FROZEN, Problem, check_local, media_digest, read_regular, real
+from .runtime import FROZEN, ROOT, Problem, check_local, media_digest, read_regular, real
 
 FOLDER = 'AI 下载'
 NO_DENO = ('软件还没有 YouTube 组件，这次的清晰度可能不全，也可能解析失败。'
@@ -73,9 +74,23 @@ def deno(folder):
     return None
 
 
+def bundled_deno():
+    """安装包自带的 Deno（macOS .app 为 Contents/Frameworks/runtime/deno）。"""
+    for root in (getattr(sys, '_MEIPASS', None), ROOT):
+        if not root:
+            continue
+        exe = Path(root) / 'runtime' / ('deno.exe' if os.name == 'nt' else 'deno')
+        if exe.is_file() and os.access(exe, os.X_OK):
+            return exe
+    return None
+
+
 def js_runtimes(runtime):
-    """给 yt-dlp 的 YouTube 组件设置。上游用 --no-prompt、--no-remote 等参数启动它，不给文件、网络或子进程权限。"""
+    """给 yt-dlp 的 YouTube 组件设置。上游用 --no-prompt、--no-remote 等参数启动它，不给文件、网络或子进程权限。
+    优先使用软件数据目录里核对过的 Deno；没有时使用安装包内置的 Deno（测试沙箱不退回）。"""
     exe = deno(runtime.desktop) if runtime.desktop else None
+    if not exe and not runtime.sandbox:
+        exe = bundled_deno()
     if not exe:
         return {}
     cache = check_local(runtime.home / 'isolated' / 'deno')

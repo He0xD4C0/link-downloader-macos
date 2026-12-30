@@ -19,7 +19,7 @@ import urllib.request
 import zipfile
 
 from . import fsutil
-from .config import DATA
+from .config import DATA, ROOT
 from .platform_tools import executable_name
 
 RUNTIME_DIR = os.path.join(DATA, 'runtime')
@@ -78,13 +78,25 @@ def installed_version():
     return (_load_meta().get('deno') or {}).get('version') if os.path.isfile(DENO) else None
 
 
+def bundled_deno():
+    """安装包自带的 Deno（macOS .app 内 Contents/Frameworks/runtime/deno）。"""
+    for root in (getattr(sys, '_MEIPASS', None), ROOT):
+        if not root:
+            continue
+        path = os.path.join(root, 'runtime', executable_name('deno'))
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return None
+
+
 def deno_path():
-    """数据目录里可用的 deno.exe；没有、或者和安装时记下的哈希对不上（被改过）时返回 None。"""
+    """数据目录里可用的 deno；没有、或者和安装时记下的哈希对不上（被改过）时返回 None。
+    数据目录没有时退回安装包内置的 Deno（macOS .app 的 Contents/Frameworks/runtime/deno）。"""
     global _verified
     try:
         st = os.stat(DENO)
     except OSError:
-        return None
+        return bundled_deno()
     key = (st.st_mtime, st.st_size)
     if _verified == key:
         return DENO
@@ -102,7 +114,7 @@ def deno_path():
                 os.remove(DENO)
             except OSError:
                 pass
-            return None
+            return bundled_deno()
         _verified = key
     return DENO
 

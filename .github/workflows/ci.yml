@@ -134,16 +134,32 @@ jobs:
         run: |
           python -X utf8 -m unittest discover -s tests -p 'test_macos.py' -v
           python -X utf8 -m unittest discover -s tests -p 'test_platform_align.py' -v
-      - name: 编译网盘引擎并打包 macOS 应用
+      - name: 准备内嵌媒体组件（FFmpeg/FFprobe 9.1、Deno 2.7.6）
+        run: |
+          python -X utf8 tools/fetch_macos_media.py --output build/macos-media --cache-dir "$HOME/.cache/linkdownloader-media"
+          python -X utf8 tools/fetch_macos_media.py --verify-only build/macos-media
+      - name: 编译网盘引擎并打包 macOS 应用（内嵌 FFmpeg/FFprobe/Deno）
         run: |
           python -X utf8 -m pip install -r requirements.txt
+          export LINKDOWNLOADER_MEDIA_DIR="$PWD/build/macos-media"
           bash tools/build_macos.sh --noconfirm --clean
           APP="dist/链接解析下载器.app"
           test -x "$APP/Contents/MacOS/LinkDownloader"
           test -x "$APP/Contents/MacOS/LinkDownloaderMCP"
+          for media in "ffmpeg/ffmpeg" "ffmpeg/ffprobe" "runtime/deno"; do
+            test -x "$APP/Contents/Frameworks/$media"
+          done
+          for bin in "$APP/Contents/Frameworks/ffmpeg/ffmpeg" "$APP/Contents/Frameworks/ffmpeg/ffprobe" "$APP/Contents/Frameworks/runtime/deno"; do
+            file "$bin" | grep 'arm64' >/dev/null
+          done
           plutil -lint "$APP/Contents/Info.plist"
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict "$APP"
+          "$APP/Contents/Frameworks/ffmpeg/ffmpeg" -hide_banner -version | sed -n '1p'
+          "$APP/Contents/Frameworks/ffmpeg/ffmpeg" -hide_banner -filters 2>/dev/null > build/ffmpeg-filters.txt
+          grep -E '^ [.A-Z]+ +ass ' build/ffmpeg-filters.txt
+          "$APP/Contents/Frameworks/ffmpeg/ffprobe" -hide_banner -version | sed -n '1p'
+          "$APP/Contents/Frameworks/runtime/deno" --version | sed -n '1p'
           python -X utf8 tools/install_macos.py --verify-only "$APP"
       - name: 生成可下载的 macOS 构建产物
         run: |
