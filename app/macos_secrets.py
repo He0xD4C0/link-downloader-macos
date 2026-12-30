@@ -31,7 +31,8 @@ def _legacy_account():
         from .config import DATA
     except Exception:  # noqa: BLE001
         DATA = ''
-    return hashlib.sha256(os.fsencode(os.path.realpath(DATA))).hexdigest().encode('ascii')
+    folder = os.environ.get('VD_APP_DATA_DIR') or DATA
+    return hashlib.sha256(os.fsencode(os.path.realpath(folder))).hexdigest().encode('ascii')
 
 
 def _legacy_key():

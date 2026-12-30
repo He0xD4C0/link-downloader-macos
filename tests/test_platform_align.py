@@ -113,6 +113,29 @@ class SecretsCompatTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 secure_store.unprotect(secure_store.MAGIC_PLAIN + b'plain')
 
+    def test_posix_child_inherits_data_dir_without_appdata_sandbox_flag(self):
+        """POSIX AI 子进程不单独用 APPDATA（macOS 钥匙串模块把 APPDATA 存在当沙箱标志）；
+        通过 VD_DATA_DIR 读到真实软件数据目录，prepare 后 Keychain 后端仍可用。"""
+        from link_agent.runtime import Runtime
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            home = root / 'home'
+            home.mkdir()
+            desktop = root / 'Library' / 'Application Support' / 'VideoDownloader'
+            desktop.mkdir(parents=True)
+            rt = Runtime(home, root / 'out', (), desktop=desktop)
+            with patch.dict(os.environ, {'HOME': str(home)}, clear=True):
+                rt.prepare()
+                self.assertNotIn('APPDATA', os.environ)
+                self.assertEqual(os.environ.get('VD_DATA_DIR'), str(home / 'isolated' / 'VideoDownloader'))
+                self.assertEqual(os.environ.get('VD_APP_DATA_DIR'), str(desktop))
+                self.assertEqual(rt._child_env()['VD_DATA_DIR'], str(desktop))
+                self.assertNotIn('APPDATA', rt._child_env())
+            # prepare 后 macos_secrets 的旧密钥账号仍按真实数据目录（VD_APP_DATA_DIR）计算
+            with patch.dict(os.environ, {'VD_APP_DATA_DIR': str(desktop)}, clear=False):
+                self.assertEqual(macos_secrets._legacy_account(), __import__('hashlib').sha256(
+                    os.fsencode(os.path.realpath(desktop))).hexdigest().encode('ascii'))
+
     def test_no_unencrypted_storage_without_backend(self):
         with patch.object(secure_store.sys, 'platform', 'darwin'), \
                 patch.object(secure_store, '_backend', None), \

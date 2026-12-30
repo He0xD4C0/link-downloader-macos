@@ -243,13 +243,21 @@ class Proxies(ProxyCase):
                       'HTTPS_PROXY': 'http://127.0.0.1:1'}
         with mock.patch.dict(os.environ, env, clear=True), mock.patch('subprocess.Popen') as popen:
             self.runtime.prepare()
-            self.assertNotEqual(os.environ['APPDATA'], str(self.desktop.parent))
-            self.runtime.child('inspect')
-            self.assertEqual(popen.call_args.kwargs['env']['APPDATA'], str(self.desktop.parent))
             if os.name == 'nt':
-                self.assertNotIn('HTTPS_PROXY', popen.call_args.kwargs['env'])
+                self.assertNotEqual(os.environ['APPDATA'], str(self.desktop.parent))
             else:
-                self.assertNotIn('HTTPS_PROXY', popen.call_args.kwargs['env'])
+                # POSIX 子进程不用 APPDATA（macOS 把它当作沙箱标志），只用 VD_DATA_DIR；
+                # prepare 已把本进程的 VD_DATA_DIR 隔离到 scratch
+                self.assertNotIn('APPDATA', os.environ)
+                self.assertNotEqual(os.environ.get('VD_DATA_DIR'), str(self.desktop))
+            self.runtime.child('inspect')
+            child_env = popen.call_args.kwargs['env']
+            if os.name == 'nt':
+                self.assertEqual(child_env['APPDATA'], str(self.desktop.parent))
+            else:
+                self.assertEqual(child_env['VD_DATA_DIR'], str(self.desktop))
+                self.assertNotIn('APPDATA', child_env)
+            self.assertNotIn('HTTPS_PROXY', child_env)
 
 
 class Addresses(ProxyCase):
