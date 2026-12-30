@@ -109,8 +109,8 @@ def _probe_output(exe, stopped):
 
 
 def _bundled_exe():
-    from .config import bundled_ffmpeg_dir, exe_name
-    return os.path.join(bundled_ffmpeg_dir(), exe_name('ffmpeg'))
+    from .config import ffmpeg_executable
+    return ffmpeg_executable('ffmpeg')
 
 
 def _install_probe(module):

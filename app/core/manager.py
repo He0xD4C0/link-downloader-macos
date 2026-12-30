@@ -441,7 +441,7 @@ class DownloadManager:
 
     def _build_opts(self, task, logger):
         s = self.get_settings()
-        opts = core.base_options(s, logger, task.video.url)
+        opts = core.base_options(s, logger, getattr(task.video, 'url', ''))
         os.makedirs(task.out_dir, exist_ok=True)
 
         def stopped():
@@ -490,7 +490,6 @@ class DownloadManager:
             from yt_dlp.utils import download_range_func
             opts['download_ranges'] = download_range_func(None, [tuple(task.section)])
             opts['force_keyframes_at_cuts'] = task.precise
-            opts['external_downloader_args']['ffmpeg_i'] = ['-rw_timeout', str(opts['socket_timeout'] * 1000000)]
         if task.section or task.live:
             from .. import ffdl
             ffdl.install()              # 这两种由 ffmpeg 直接下载：有进度，随时能停
@@ -998,7 +997,7 @@ class DownloadManager:
 
         t0 = time.monotonic()
         try:
-            with core.new_ydl(dict(core.base_options(s, logger, task.video.url), vd_cancel_http=lambda: bool(task._stop))) as ydl:
+            with core.new_ydl(dict(core.base_options(s, logger, getattr(task.video, 'url', '')), vd_cancel_http=lambda: bool(task._stop))) as ydl:
                 if info.get('extractor_key') == 'Pixiv':
                     from .. import pixiv
                     jobs = pixiv.checked_pages(ydl, info, jobs)
@@ -1229,7 +1228,7 @@ class DownloadManager:
                     task.files.finished(path, changed=True)
                     task.attachments[path] = 'subtitle'
 
-        opts = core.base_options(s, logger, task.video.url)
+        opts = core.base_options(s, logger, getattr(task.video, 'url', ''))
         opts.update({
             'vd_cancel_http': stop, 'socket_timeout': 10, 'retries': 1, 'fragment_retries': 1,
             'progress_hooks': [progress],

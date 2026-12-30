@@ -586,7 +586,7 @@ class ResultsPage:
                 self._on_parse_failed(token, explain.Why(msg), msg)
                 return
             video.title = video.info['title']
-        self._append_log('info', f'解析成功 · 链接 {token} · {video.platform}')
+        self._append_log('info', f'解析成功 · 链接 {token} · {getattr(video, "platform", "")}')
         row.state, row.video = 'ok', video
         self._render_result(row)
         self._update_res_label()

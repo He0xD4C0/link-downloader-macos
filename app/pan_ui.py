@@ -8,7 +8,6 @@ import base64
 import logging
 import os
 import re
-import sys
 from types import SimpleNamespace
 
 import shiboken6
@@ -605,7 +604,6 @@ class PanCard(Card):
         self.win._update_res_label()
         ticket = self._opening
         link = dict(self.link, provider='xunlei') if self.cloud_magnet else self.link
-        log.info('开始解析 · %s 分享', self.name)
         self.req = self.engine.call('openShare', {'link': link, 'pwd': self.pwd},
                                     lambda res, err: self._on_open(res, err, ticket))
 
@@ -615,9 +613,13 @@ class PanCard(Card):
                 self.engine.call('closeShare', {'sessionId': res['sessionId']})
             return
         self.req = None
-        if err:
-            log.error('%s 分享解析失败 · %s', self.name, err)
-            self.state, self.error = 'error', err
+        if err or (self.cloud_magnet and error_code(err)):
+            self.state, self.error = 'error', err or '迅雷云盘解析失败，请重新解析'
+        elif self.cloud_magnet and (not res or not (res.get('sessionId') or '').strip()
+                                    or not (res.get('downloadNote') or '').strip() or not res.get('entries')):
+            if res and res.get('sessionId'):
+                self.engine.call('closeShare', {'sessionId': res['sessionId']})
+            self.state, self.error = 'error', '迅雷云盘没有返回完整的磁链预览，请重新解析'
         elif res.get('needPassword'):
             self.state = 'password'
             self.pwd_label = res.get('passwordLabel') or '提取码'
@@ -1930,8 +1932,6 @@ class QRLoginDialog(ui.Modal):
         self.status.setText(message or (self.WEB_STATES if self.web else self.STATES).get(state, state))
 
     def _open(self):
-        if self.link and open_path(self.link):
-            return
         if self.link and not QDesktopServices.openUrl(QUrl(self.link)):
             self._copy()
             self.status.setText('打不开默认浏览器。网址已经复制，请粘贴到浏览器里打开')
@@ -2097,7 +2097,6 @@ class PanMixin:
         self._pan_captchas = set()
         self._pan_kept_told = set()  # 已经说过「临时文件留在网盘里」的平台，每次打开软件最多各说一次
         self._pan_captcha_open = False
-        self._logged_states = {}
         self.pan.tasks_changed.connect(self._pan_on_tasks)
         self.pan.progress.connect(lambda _: self._pan_refresh_views())
         self.pan.add_progress.connect(self._pan_on_add_progress)
@@ -2336,18 +2335,6 @@ class PanMixin:
         self._refresh_status()
 
     def _pan_on_tasks(self, updated, removed):
-        labels = {QUEUED: '等待中', RUNNING: '下载中', PAUSED: '已暂停', COMPLETED: '已完成', FAILED: '下载失败'}
-        for tid in removed:
-            self._logged_states.pop(tid, None)
-        for task in updated:
-            tid, state = task.get('id'), task.get('status')
-            if state not in labels or self._logged_states.get(tid) == state:
-                continue
-            self._logged_states[tid] = state
-            platform = PROVIDERS.get(task.get('provider'), '网盘')
-            detail = str(task.get('error') or '') if state == FAILED else ''
-            log.log(logging.ERROR if state == FAILED else logging.INFO, '%s · 任务 %s · %s%s',
-                    platform, str(tid)[-6:], labels[state], ' · ' + detail if detail else '')
         if self.pan.tasks_loaded and self.notice._on_click == self._pan_retry_engine:
             self.notice.hide()
         if self.pan.tasks_loaded and self.pan.alive:

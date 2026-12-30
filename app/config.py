@@ -8,8 +8,10 @@ import tempfile
 import threading
 from dataclasses import asdict, dataclass, field, fields
 
+import re
+
 from .platform_tools import executable_name, system_executable
-from . import secure_store, fsutil
+from . import secure_store, fsutil, sysplat
 
 _PRIVATE = ('proxy', 'yt_api_key')
 
@@ -30,7 +32,7 @@ def _store_settings(data, locked):
         if value:
             if not secure_store.available():
                 raise OSError('当前设备无法加密网络设置')
-            blob = secure_store.protect(value.encode('utf-8'))
+            blob = secure_store.protect(value.encode('utf-8'), f'{CONFIG_PATH}:{key}')
             data['extra'][slot] = base64.b64encode(blob).decode('ascii')
             data[key] = ''
         elif key not in locked:
@@ -93,19 +95,13 @@ def app_root():
 def data_root():
     """用户数据目录：默认 %APPDATA%\\VideoDownloader；macOS 为 ~/Library/Application Support/VideoDownloader。
     VD_DATA_DIR 可整体覆盖（测试、便携使用）；显式设置 APPDATA 时优先使用它。"""
-    override = (os.environ.get('VD_DATA_DIR') or '').strip()
-    if override:
-        return os.path.abspath(os.path.expanduser(override))
-    user_root = os.path.expanduser('~')
-    if sys.platform == 'darwin':
-        user_root = os.path.join(user_root, 'Library', 'Application Support')
-    return os.path.join(os.environ.get('APPDATA') or user_root, 'VideoDownloader')
+    return sysplat.data_root()
 
 
 ROOT = app_root()
 DATA = data_root()
 CONFIG_PATH = os.path.join(DATA, 'config.json')
-DEFAULT_DOWNLOAD_DIR = os.path.join(os.path.expanduser('~'), 'Downloads', '链接解析下载器')
+DEFAULT_DOWNLOAD_DIR = os.path.join(sysplat.downloads_dir(), '链接解析下载器')
 
 # 2.1 之前这些数据放在程序文件夹里
 LEGACY_ITEMS = ('config.json', 'history.db', 'history.db-wal', 'history.db-shm', 'tasks.json', 'cookies', 'avatar')
@@ -347,7 +343,7 @@ class Settings:
                     blob = base64.b64decode(encoded, validate=True)
                     if not blob.startswith(secure_store.MAGIC):
                         raise ValueError
-                    setattr(s, key, secure_store.unprotect(blob).decode('utf-8'))
+                    setattr(s, key, secure_store.unprotect(blob, f'{CONFIG_PATH}:{key}').decode('utf-8'))
                 except (OSError, ValueError, TypeError):
                     s._locked.add(key)   # 当前用户解不开，保存别的设置也要保留原件
         if migrate and secure_store.available():
@@ -384,12 +380,20 @@ def bundled_ffmpeg_dir():
     return os.path.join(base, 'ffmpeg')
 
 
+def _mac_app_bundle():
+    """是不是 macOS 的 PyInstaller .app：这种包没有内置 ffmpeg，使用系统安装的 / PATH 中的 ffmpeg。"""
+    return (sys.platform == 'darwin' and getattr(sys, 'frozen', False)
+            and os.path.basename(os.path.normpath(getattr(sys, '_MEIPASS', ''))) == 'Frameworks')
+
+
 def ffmpeg_dir():
-    for root in (ROOT, getattr(sys, '_MEIPASS', ROOT)):
-        directory = os.path.join(root, 'ffmpeg')
-        if os.path.isfile(os.path.join(directory, executable_name('ffmpeg'))):
-            return directory
-    if sys.platform == 'darwin':
+    d = bundled_ffmpeg_dir()
+    if os.path.isfile(os.path.join(d, exe_name('ffmpeg'))):
+        return d
+    meipass = getattr(sys, '_MEIPASS', None)
+    base = os.path.basename(os.path.normpath(meipass)) if meipass else ''
+    packaged = base == '_internal' or bool(re.fullmatch(r'_internal-[\d.]+', base))
+    if _mac_app_bundle() or not meipass or (not sysplat.IS_WIN and not packaged):
         ffmpeg = system_executable('ffmpeg')
         if ffmpeg:
             return os.path.dirname(ffmpeg)
@@ -397,6 +401,6 @@ def ffmpeg_dir():
 
 
 def ffmpeg_executable(name='ffmpeg'):
-    """打包版始终指定本版程序的绝对路径。只有源码运行时才允许用系统安装的工具。"""
-    folder = bundled_ffmpeg_dir() if getattr(sys, '_MEIPASS', None) else ffmpeg_dir()
-    return os.path.join(folder or '', executable_name(name))
+    """打包版始终指定本版程序的绝对路径。只有源码运行或 macOS .app 时允许用系统安装的工具。"""
+    folder = ffmpeg_dir() if _mac_app_bundle() else (bundled_ffmpeg_dir() if getattr(sys, '_MEIPASS', None) else ffmpeg_dir())
+    return os.path.join(folder or '', exe_name(name))

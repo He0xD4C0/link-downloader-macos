@@ -119,6 +119,7 @@ class MainWindow(CloudMixin, PanMixin, TgMixin, SniffMixin, UpdateMixin, BiliMix
         self.tray: QSystemTrayIcon | None
         self._tray_tip: str
         self.log_view: QPlainTextEdit
+        self._log_handler: object | None
 
         # 侧边栏和账号
         self.sidebar: QFrame
@@ -968,9 +969,6 @@ class MainWindow(CloudMixin, PanMixin, TgMixin, SniffMixin, UpdateMixin, BiliMix
         self._pan_clear_finished()
 
     def _on_status_changed(self, task, prev):
-        state = core.STATUS_TEXT.get(task.status, task.status)
-        detail = f' · {task.error}' if task.status == core.FAILED and task.error else ''
-        self._append_log('error' if task.status == core.FAILED else 'info', f'任务 {task.id} · {state}{detail}')
         task_events.on_status_changed(self, task, prev, QSystemTrayIcon.Warning)
 
     def _first_time_hint(self, task):

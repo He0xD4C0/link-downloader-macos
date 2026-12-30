@@ -159,8 +159,6 @@ def install(progress=None, proxy=''):
         if os.name != 'nt':
             os.chmod(tmp_exe, 0o755)
         exe_sha = fsutil.sha256(tmp_exe)
-        if sys.platform == 'darwin':
-            os.chmod(tmp_exe, 0o755)
         os.replace(tmp_exe, DENO)           # 正在被使用时会失败：下次再装
     finally:
         for p in (part, DENO + '.new'):

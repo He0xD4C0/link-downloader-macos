@@ -72,7 +72,7 @@ def needs_program(name):
     """要用到 ffmpeg、node 的测试（在哪见 PROGRAMS），没有就跳过。发布前检查（VD_FULL）里少了就算没过，除非说好了没有（VD_WITHOUT）"""
     paths = [PROGRAMS[name]]
     if name == 'ffmpeg':
-        paths.append(_program('ffprobe'))
+        paths.append(os.path.join(ROOT, 'ffmpeg', 'ffprobe' + EXE))
     missing = [p for p in paths if not os.path.isfile(p)]
     have = not missing
     if not have and os.environ.get('VD_FULL') and os.environ.get('VD_WITHOUT') != name:

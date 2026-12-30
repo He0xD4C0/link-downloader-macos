@@ -237,10 +237,11 @@ class Engine(QObject):
                         env['PAN_PIKPAK_PROXY'] = proxies.get('https') or proxies.get('http') or ''
                 except OSError:
                     log.warning('无法读取 macOS 系统代理，PikPak 使用原有网络设置')
-            elif extra_env:
+            if extra_env:
                 added = extra_env()
                 if added:
-                    env = {**os.environ, **added}
+                    base = env if env is not None else os.environ
+                    env = {**base, **added}
             self.proc = subprocess.Popen(
                 [exe, '-data', DATA_DIR, '-download', download_dir, '-app-version', APP_VERSION],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
