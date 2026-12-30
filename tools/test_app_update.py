@@ -335,8 +335,9 @@ class DownloadPackage(unittest.TestCase):
         self.signed_ok = threading.Event()      # GitHub 跳转过去的地址还有没有效
         self.signed_ok.set()
         self.ttl = 0                    # 跳转过去的地址过这么多秒就失效（0 = 一直有效）
-        self.expire_after = 0           # 或者：一个签名地址只让成功给一次再换（0 = 不用；慢机器也稳定触发多次过期）
-        self.signed_gen, self.signed_used, self.signed_lock = 0, 0, threading.Lock()
+        self.expire_every = 0           # 或者：每几次跳转就签发一个已过期的临时地址（0 = 不用；慢机器上也稳定触发多次过期）
+        self.signed_issued = 0
+        self.signed_lock = threading.Lock()
         self.limit = 0                  # 每个请求给这么多字节就断开（0 = 不断）
         self.pace = 0.0                 # 每给 64 KB 歇多久（本机太快，来不及在半路做什么）
         self.drop = 0                   # 接下来这么多个请求不回答，直接断开（像断网）
@@ -364,15 +365,16 @@ class DownloadPackage(unittest.TestCase):
                     return
                 if path == '/gh/' + test.NAME:          # GitHub：跳转到带签名的地址，过一阵子就失效
                     with test.signed_lock:
-                        gen = test.signed_gen
+                        test.signed_issued += 1
+                        issued = test.signed_issued
+                    expired = test.expire_every and issued % test.expire_every == 0
+                    stamp = time.monotonic() - ((test.ttl or 1) + 1 if expired else 0)
                     self.send_response(302)
-                    self.send_header('Location', f'/signed/{test.NAME}?t={time.monotonic()}&g={gen}')
+                    self.send_header('Location', f'/signed/{test.NAME}?t={stamp}')
                     self.send_header('Content-Length', '0')
                     self.end_headers()
                     return
-                old = path.startswith('/signed/') and (
-                    (test.ttl and time.monotonic() - float(self.path.split('?t=')[1].split('&')[0]) > test.ttl)
-                    or (test.expire_after and self.path.split('&g=', 1)[-1] != str(test.signed_gen)))
+                old = path.startswith('/signed/') and test.ttl and time.monotonic() - float(self.path.split('?t=')[1]) > test.ttl
                 if path in test.dead or old or path.startswith('/signed/') and not test.signed_ok.is_set():
                     test.asked.append((path, -1))
                     self.send_error(404 if path in test.dead else 403)
@@ -403,12 +405,6 @@ class DownloadPackage(unittest.TestCase):
                             time.sleep(test.pace or 0.05)
                 except OSError:
                     pass
-                if path.startswith('/signed/') and test.expire_after and sent:
-                    with test.signed_lock:
-                        test.signed_used += 1
-                        if test.signed_used >= test.expire_after:
-                            test.signed_gen += 1
-                            test.signed_used = 0
                 test.asked.append((path, sent))
                 if a <= b:
                     self.close_connection = True
@@ -488,7 +484,7 @@ class DownloadPackage(unittest.TestCase):
     def test_signed_address_expires_again_and_again(self):
         """网很慢、连接老是断，镜像上也没有：临时地址过期好几次，每次都重新要一个接着下，不能报 403"""
         self.ttl, self.limit, self.pace = 0.3, 1 << 18, 0.05
-        self.expire_after = 1          # 每次成功就给地址换个签名，保证慢机器上也过期多次（不只看墙钟）
+        self.expire_every = 4          # 每 4 次跳转签发一个已过期的地址，保证慢机器上也稳定触发多次过期（不只看墙钟）
         self.dead.add('/mirror/' + self.NAME)
         with mock.patch.object(fastdl, 'RETRY_STEP', 0.05):
             self.ok(app_update.download_package(self.rel(), self.dir.name))
