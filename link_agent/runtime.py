@@ -172,8 +172,17 @@ class Runtime:
             pass
         if (scratch / 'import_pending').exists():
             raise Problem('unsafe_path', '隔离环境有待导入文件，已停止。')
-        os.environ['APPDATA'] = str(scratch.parent)
-        if os.environ.get('VD_DATA_DIR'):
+        if os.name == 'nt':
+            os.environ['APPDATA'] = str(scratch.parent)
+            if os.environ.get('VD_DATA_DIR'):
+                os.environ['VD_DATA_DIR'] = str(scratch)
+        else:
+            # POSIX：APPDATA 只用于 Windows。macOS 上 keychain_mac / macos_secrets 把
+            # APPDATA 当作测试沙箱标志；这里用 VD_DATA_DIR 把本进程的数据目录隔离到
+            # scratch，同时保留真实数据目录位置供旧版 VDS1 密钥账号查找。
+            if self.desktop:
+                os.environ.setdefault('VD_APP_DATA_DIR', str(self.desktop))
+            os.environ.pop('APPDATA', None)
             os.environ['VD_DATA_DIR'] = str(scratch)
 
     def binary(self, name):
@@ -190,8 +199,8 @@ class Runtime:
                 return path
         raise Problem('media_tools', '软件的 FFmpeg 组件不完整，请重新安装「链接解析下载器」。')
 
-    def child(self, mode, **kwargs):
-        # 不继承 MCP 管道、客户端令牌、代理或任意 Python 模块路径。
+    def _child_env(self):
+        """子进程环境：不带 MCP 管道、代理变量或任意 Python 模块路径。"""
         if os.name == 'nt':
             keep = ('SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'SystemDrive',
                     'HOMEDRIVE', 'HOMEPATH', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData', 'COMSPEC', 'PATHEXT')
@@ -210,8 +219,16 @@ class Runtime:
                 # 测试隔离标记传给子进程：否则子进程会按默认配置直连真实钥匙串。
                 env['VD_TEST_SANDBOX'] = '1'
             if self.desktop:
-                env['APPDATA'] = str(self.desktop.parent)
+                # POSIX 用 VD_DATA_DIR 指定软件数据目录，不传 APPDATA：
+                # keychain_mac / macos_secrets / secure_store 把 APPDATA 存在当作沙箱标志，
+                # 传了会让子进程（inspect / drain）误判成沙箱，读不了软件里保存的代理和
+                # 网站登录（旧版 VDS1 文件还会用错派生密钥）。
                 env['VD_DATA_DIR'] = str(self.desktop)
+        return env
+
+    def child(self, mode, **kwargs):
+        # 不继承 MCP 管道、客户端令牌、代理或任意 Python 模块路径。
+        env = self._child_env()
         return subprocess.Popen([*self.command, mode], creationflags=NO_WINDOW, cwd=self.home,
                                 close_fds=True, env=env, **kwargs)
 

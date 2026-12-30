@@ -55,14 +55,9 @@ if not macos:
     datas, binaries = collect_delvewheel_libs_directory('zxingcpp', libdir_name='zxing_cpp.libs', datas=datas, binaries=binaries)
 else:
     hiddenimports.append('zxingcpp')
-    media_env = os.environ.get('LINKDOWNLOADER_MEDIA_DIR', '').strip()
-    if media_env:
-        media = Path(media_env).resolve()
-        for name in ('ffmpeg', 'ffprobe'):
-            if (media / name).is_file():
-                binaries.append((str(media / name), 'ffmpeg'))
-        if (media / 'deno').is_file():
-            binaries.append((str(media / 'deno'), 'runtime'))
+    media = Path(os.environ['LINKDOWNLOADER_MEDIA_DIR']).resolve()
+    binaries.append((str(media / 'deno'), 'runtime'))
+    binaries += [(str(media / name), 'ffmpeg') for name in ('ffmpeg', 'ffprobe')]
     datas += [('LICENSE', '.'), ('使用说明-macOS.md', '.')]
     import ssl
     rejected_cas = Path(ssl.__file__).with_name('codex-rejected-cas.pem')

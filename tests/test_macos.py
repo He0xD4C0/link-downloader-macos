@@ -134,6 +134,7 @@ class PlatformModuleTests(unittest.TestCase):
                  patch.object(runtime_update, 'RUNTIME_DIR', d), \
                  patch.object(runtime_update, 'DENO', os.path.join(d, 'deno')), \
                  patch.object(runtime_update, 'META', os.path.join(d, 'runtime.json')), \
+                 patch.object(runtime_update, 'bundled_deno', return_value=None), \
                  patch.object(runtime_update, 'latest', return_value=('fake', 'https://example.org/fake',
                                                                       hashlib.sha256(data).hexdigest(), len(data))), \
                  patch.object(runtime_update, '_opener', return_value=Opener()):
@@ -141,6 +142,53 @@ class PlatformModuleTests(unittest.TestCase):
                 self.assertTrue(os.access(runtime_update.DENO, os.X_OK))
                 self.assertEqual(os.stat(runtime_update.DENO).st_mode & 0o777, 0o755)
                 self.assertEqual(runtime_update.deno_path(), runtime_update.DENO)
+
+    def test_bundled_deno_fallback_respects_data_hash(self):
+        """数据目录没有或校验失败时回退安装包自带 deno；数据目录里校验通过的优先。"""
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as b:
+            bundled = os.path.join(b, 'runtime', 'deno')
+            os.makedirs(os.path.dirname(bundled))
+            with open(bundled, 'wb') as f:
+                f.write(b'bundled')
+            os.chmod(bundled, 0o755)
+            deno = os.path.join(d, 'deno')
+            meta = os.path.join(d, 'runtime.json')
+            with patch.multiple(runtime_update, RUNTIME_DIR=d, DENO=deno, META=meta, _verified=None, ROOT=b):
+                with patch.object(runtime_update, '_load_meta', return_value={}):
+                    self.assertEqual(runtime_update.deno_path(), bundled)
+                with open(deno, 'wb') as f:
+                    f.write(b'installed')
+                with open(meta, 'w', encoding='utf-8') as f:
+                    f.write('{}')
+                self.assertEqual(runtime_update.deno_path(), bundled)       # 数据目录里的哈希不匹配：删掉并回退内置
+                self.assertFalse(os.path.exists(deno))
+                with open(deno, 'wb') as f:
+                    f.write(b'good')
+                with patch.object(runtime_update, '_load_meta',
+                                  return_value={'deno': {'sha256': hashlib.sha256(b'good').hexdigest()}}):
+                    self.assertEqual(runtime_update.deno_path(), deno)     # 数据目录校验通过时优先
+            with patch.object(runtime_update, 'DENO', os.path.join(d, 'missing-deno')), \
+                 patch.object(runtime_update, 'ROOT', os.path.join(d, 'no-runtime')):
+                self.assertIsNone(runtime_update.bundled_deno())
+
+    def test_mcp_bundled_deno_skips_sandbox(self):
+        """AI 助手在非测试沙箱下可用安装包自带 Deno；测试沙箱保持原行为不退回。"""
+        from link_agent import desktop
+        from link_agent.runtime import Runtime
+        with tempfile.TemporaryDirectory() as d:
+            bundled = pathlib.Path(d) / 'runtime' / 'deno'
+            bundled.parent.mkdir(parents=True)
+            bundled.write_text('#!/bin/sh\n')
+            bundled.chmod(0o755)
+            home = pathlib.Path(d) / 'home'
+            home.mkdir()
+            with patch.object(desktop, 'ROOT', pathlib.Path(d)), \
+                 patch.object(desktop.sys, '_MEIPASS', None, create=True):
+                self.assertEqual(desktop.bundled_deno(), bundled)
+                normal = Runtime(home, home, (), desktop=None, sandbox=False)
+                self.assertEqual(desktop.js_runtimes(normal), {'deno': {'path': str(bundled)}})
+                sandbox = Runtime(home, home, (), desktop=None, sandbox=True)
+                self.assertEqual(desktop.js_runtimes(sandbox), {})
 
 
 class SecureStoreTests(unittest.TestCase):

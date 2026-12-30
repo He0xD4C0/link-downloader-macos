@@ -113,6 +113,29 @@ class SecretsCompatTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 secure_store.unprotect(secure_store.MAGIC_PLAIN + b'plain')
 
+    def test_posix_child_inherits_data_dir_without_appdata_sandbox_flag(self):
+        """POSIX AI 子进程不单独用 APPDATA（macOS 钥匙串模块把 APPDATA 存在当沙箱标志）；
+        通过 VD_DATA_DIR 读到真实软件数据目录，prepare 后 Keychain 后端仍可用。"""
+        from link_agent.runtime import Runtime
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            home = root / 'home'
+            home.mkdir()
+            desktop = root / 'Library' / 'Application Support' / 'VideoDownloader'
+            desktop.mkdir(parents=True)
+            rt = Runtime(home, root / 'out', (), desktop=desktop)
+            with patch.dict(os.environ, {'HOME': str(home)}, clear=True):
+                rt.prepare()
+                self.assertNotIn('APPDATA', os.environ)
+                self.assertEqual(os.environ.get('VD_DATA_DIR'), str(home / 'isolated' / 'VideoDownloader'))
+                self.assertEqual(os.environ.get('VD_APP_DATA_DIR'), str(desktop))
+                self.assertEqual(rt._child_env()['VD_DATA_DIR'], str(desktop))
+                self.assertNotIn('APPDATA', rt._child_env())
+            # prepare 后 macos_secrets 的旧密钥账号仍按真实数据目录（VD_APP_DATA_DIR）计算
+            with patch.dict(os.environ, {'VD_APP_DATA_DIR': str(desktop)}, clear=False):
+                self.assertEqual(macos_secrets._legacy_account(), __import__('hashlib').sha256(
+                    os.fsencode(os.path.realpath(desktop))).hexdigest().encode('ascii'))
+
     def test_no_unencrypted_storage_without_backend(self):
         with patch.object(secure_store.sys, 'platform', 'darwin'), \
                 patch.object(secure_store, '_backend', None), \
@@ -246,6 +269,71 @@ class PackagingIdentityTests(unittest.TestCase):
         self.assertIn('!darwin', rename_other.splitlines()[0])
         self.assertTrue((root / 'pan/cmd/pan-engine/lock_darwin.go').is_file())
         self.assertTrue((root / 'pan/internal/fsutil/rename_darwin.go').is_file())
+
+    def test_macos_media_dir_contract_matches_target(self):
+        """target 约定：必须显式提供 LINKDOWNLOADER_MEDIA_DIR，含 ffmpeg/ffprobe/deno 三件可执行文件。"""
+        root = pathlib.Path(__file__).resolve().parent.parent
+        build = (root / 'tools/build_macos.sh').read_text(encoding='utf-8')
+        self.assertIn('LINKDOWNLOADER_MEDIA_DIR:?', build)
+        self.assertIn('for helper in ffmpeg ffprobe deno', build)
+        self.assertNotIn('fetch_macos_media.py"', build)
+        spec = (root / 'build.spec').read_text(encoding='utf-8')
+        self.assertIn("os.environ['LINKDOWNLOADER_MEDIA_DIR']", spec)
+        self.assertIn("binaries.append((str(media / 'deno'), 'runtime'))", spec)
+        self.assertIn("for name in ('ffmpeg', 'ffprobe')", spec)
+        ci = (root / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        self.assertIn('fetch_macos_media.py', ci)
+        self.assertIn('export LINKDOWNLOADER_MEDIA_DIR="$PWD/build/macos-media"', ci)
+        self.assertIn('build/ffmpeg-filters.txt', ci)
+        self.assertIn('^ [.A-Z]+ +ass ', ci)
+
+    def test_fetch_media_verify_rejects_incomplete_and_accepts_pinned(self):
+        import importlib.util
+        import hashlib
+        import json
+        root = pathlib.Path(__file__).resolve().parent.parent
+        spec = importlib.util.spec_from_file_location('fetch_macos_media', root / 'tools/fetch_macos_media.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual({k: v['version'] for k, v in mod.MEDIA.items()},
+                         {'ffmpeg': '9.1', 'ffprobe': '9.1', 'deno': '2.7.6'})
+        for info in mod.MEDIA.values():
+            self.assertEqual(len(info['sha256']), 64)
+            self.assertTrue(all(len(sha) == 64 and url.startswith('https://') for url, sha, _ in info['sources']))
+        with tempfile.TemporaryDirectory() as d:
+            folder = pathlib.Path(d)
+            data = {name: name.encode() for name in mod.MEDIA}
+            manifest = {name: {'sha256': hashlib.sha256(body).hexdigest()} for name, body in data.items()}
+            with self.assertRaises(RuntimeError):
+                mod.verify_directory(folder, manifest)
+            for name, body in data.items():
+                (folder / name).write_bytes(body)
+                (folder / name).chmod(0o755)
+            self.assertTrue(mod.verify_directory(folder, manifest))
+            (folder / 'deno').write_bytes(b'tampered')
+            with self.assertRaisesRegex(RuntimeError, 'deno 校验不通过'):
+                mod.verify_directory(folder, manifest)
+            self.assertIsNotNone(json.dumps(mod.MEDIA))
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'build_macos.sh checks Darwin arm64 first')
+    def test_build_macos_requires_media_dir_and_executables(self):
+        import subprocess
+        root = pathlib.Path(__file__).resolve().parent.parent
+        env = {k: v for k, v in os.environ.items() if k != 'LINKDOWNLOADER_MEDIA_DIR'}
+        done = subprocess.run(['/bin/bash', 'tools/build_macos.sh', '--noconfirm'], cwd=root, env=env,
+                              capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('LINKDOWNLOADER_MEDIA_DIR', done.stderr)
+        with tempfile.TemporaryDirectory() as d:
+            for name in ('ffmpeg', 'ffprobe'):
+                f = pathlib.Path(d) / name
+                f.write_text('#!/bin/sh\n')
+                f.chmod(0o755)
+            env['LINKDOWNLOADER_MEDIA_DIR'] = d
+            done = subprocess.run(['/bin/bash', 'tools/build_macos.sh', '--noconfirm'], cwd=root, env=env,
+                                  capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn('找不到可执行组件', done.stderr)
 
 
 if __name__ == '__main__':

@@ -7,21 +7,14 @@ if [[ $(uname -sm) != 'Darwin arm64' ]]; then
     exit 1
 fi
 
-# LINKDOWNLOADER_MEDIA_DIR（包含 ffmpeg、ffprobe、deno）现在是可选的：
-# - 设置时：必须包含可执行 ffmpeg、ffprobe；deno 存在则一并内置，缺失只提示（运行时首次使用会下载）。
-# - 未设置时：沿用原版行为，不内置媒体工具，使用系统 FFmpeg 并由 runtime_update 获取 Deno。
-if [[ -n "${LINKDOWNLOADER_MEDIA_DIR:-}" ]]; then
-    export LINKDOWNLOADER_MEDIA_DIR
-    for helper in ffmpeg ffprobe; do
-        if [[ ! -x "$LINKDOWNLOADER_MEDIA_DIR/$helper" ]]; then
-            echo "找不到可执行组件 $LINKDOWNLOADER_MEDIA_DIR/$helper" >&2
-            exit 1
-        fi
-    done
-    if [[ ! -x "$LINKDOWNLOADER_MEDIA_DIR/deno" ]]; then
-        echo "提示：$LINKDOWNLOADER_MEDIA_DIR/deno 不存在，跳过内置 Deno（首次解析 YouTube 时会自动下载）。" >&2
+: "${LINKDOWNLOADER_MEDIA_DIR:?请指定包含 ffmpeg、ffprobe 和 deno 的目录（可用 tools/fetch_macos_media.py 准备）}"
+export LINKDOWNLOADER_MEDIA_DIR
+for helper in ffmpeg ffprobe deno; do
+    if [[ ! -x "$LINKDOWNLOADER_MEDIA_DIR/$helper" ]]; then
+        echo "找不到可执行组件 $LINKDOWNLOADER_MEDIA_DIR/$helper" >&2
+        exit 1
     fi
-fi
+done
 
 CGO_ENABLED=0 "${LINKDOWNLOADER_GO:-go}" -C pan build -tags nowebtorrent,purego_utp,nosqlite \
     -trimpath -ldflags '-s -w' -o bin/pan-engine ./cmd/pan-engine
